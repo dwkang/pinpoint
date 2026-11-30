@@ -163,6 +163,8 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  * <tr><td>2811</td><td>AWS_SDK_S3_INTERNAL</td></tr>
  * <tr><td>2820</td><td>PINOT</td></tr>
  * <tr><td>2821</td><td>PINOT_EXECUTE_QUERY</td></tr>
+ * <tr><td>2820</td><td>OPENAI</td></tr>
+ * <tr><td>2821</td><td>OPENAI_INTERNAL</td></tr>
  * </table>
  *
  * <h3>Database Sandbox (2900 ~ 2999)</h3>
