@@ -30,8 +30,11 @@
     <packaging>jar</packaging>
 
     <properties>
+        <!-- The SDK sends its requests through OkHttp. With the okhttp plugin on, every call also gets OK_HTTP_CLIENT
+             events (an extra UNKNOWN node in the server map) and Pinpoint headers go to the OpenAI endpoint. -->
         <pinpoint.agent.jvmargument>
             ${pinpoint.agent.default.jvmargument}
+            -Dprofiler.okhttp.enable=false
         </pinpoint.agent.jvmargument>
     </properties>
 

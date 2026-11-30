@@ -38,7 +38,10 @@ $ ./mvnw -pl agent-module/agent-testweb/spring-boot2/openai-java-plugin-testweb 
 | `/chat/stream-azure` | Azure resource URL, `responseValidation=true` | destination `my-resource.openai.azure.com` |
 | `/chat/stream-error-event` | SSE `error` event after 2 chunks | `status=closed` without the exception (known limitation) |
 
-The okhttp plugin also records its own OK_HTTP_CLIENT events under each OPENAI event; see the plugin README.
+The agent runs with `-Dprofiler.okhttp.enable=false` (`pinpoint.agent.jvmargument` in the pom). The SDK sends its
+requests through OkHttp, and the okhttp plugin would otherwise add OK_HTTP_CLIENT events under each OPENAI event,
+which show up as extra UNKNOWN nodes in the server map, and send Pinpoint headers to the endpoint. Remove the option to
+see both plugins together.
 
 ## Real endpoints
 
