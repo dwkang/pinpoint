@@ -1,7 +1,8 @@
-# NOTE: 9910/9911 (RPC sandbox 9900~9999) and 950~962 (AnnotationKey sandbox 900~999) are
-# prototype values. Replace them with officially assigned codes before upstreaming.
+# The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811). The web server map shows a
+# code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted the call.
+# NOTE: 950~962 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
 serviceTypes:
-    - code: 9910
+    - code: 2820
       name: 'OPENAI'
       desc: 'OPENAI'
       property:
@@ -11,7 +12,7 @@ serviceTypes:
       matcher:
           type: 'exact'
           code: 950 # gen_ai.request.model
-    - code: 9911
+    - code: 2821
       name: 'OPENAI_INTERNAL'
       desc: 'OPENAI'
       matcher:

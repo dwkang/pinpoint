@@ -47,15 +47,16 @@ Completions are recorded from plugin code (a transform, a future callback), not 
 
 ## Recorded data
 
-Service types (**prototype codes from the sandbox ranges; replace before upstreaming**):
+Service types. They use the Database range, like `AWS_SDK_S3` (2810/2811): the web server map shows a code from the
+RPC range (9000–9999) as an UNKNOWN node unless an instrumented application accepted the call.
 
 | Code | Name | Properties | Used for |
 |---|---|---|---|
-| 9910 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
-| 9911 | `OPENAI_INTERNAL` | – | stream / async completion event |
+| 2820 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
+| 2821 | `OPENAI_INTERNAL` | – | stream / async completion event |
 
-Annotation keys (sandbox 950–962). Names follow the OpenTelemetry GenAI semantic conventions where one exists,
-`openai.*` otherwise.
+Annotation keys (**sandbox 950–962, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
+GenAI semantic conventions where one exists, `openai.*` otherwise.
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
