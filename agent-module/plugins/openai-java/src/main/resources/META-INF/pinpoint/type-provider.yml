@@ -1,0 +1,71 @@
+# NOTE: 9910/9911 (RPC sandbox 9900~9999) and 950~962 (AnnotationKey sandbox 900~999) are
+# prototype values. Replace them with officially assigned codes before upstreaming.
+serviceTypes:
+    - code: 9910
+      name: 'OPENAI'
+      desc: 'OPENAI'
+      property:
+          terminal: true
+          recordStatistics: true
+          includeDestinationId: true
+      matcher:
+          type: 'exact'
+          code: 950 # gen_ai.request.model
+    - code: 9911
+      name: 'OPENAI_INTERNAL'
+      desc: 'OPENAI'
+      matcher:
+          type: 'exact'
+          code: 962 # openai.status
+
+annotationKeys:
+    - code: 950
+      name: 'gen_ai.request.model'
+      property:
+          viewInRecordSet: true
+    - code: 951
+      name: 'gen_ai.response.model'
+      property:
+          viewInRecordSet: true
+    - code: 952
+      name: 'gen_ai.usage.input_tokens'
+      property:
+          viewInRecordSet: true
+    - code: 953
+      name: 'gen_ai.usage.output_tokens'
+      property:
+          viewInRecordSet: true
+    - code: 954
+      name: 'gen_ai.response.finish_reasons'
+      property:
+          viewInRecordSet: true
+    - code: 955
+      name: 'gen_ai.request.params'
+      property:
+          viewInRecordSet: true
+    - code: 956
+      name: 'gen_ai.response.id'
+    - code: 957
+      name: 'openai.usage.cached_tokens'
+      property:
+          viewInRecordSet: true
+    - code: 958
+      name: 'openai.response.tool_calls'
+      property:
+          viewInRecordSet: true
+    - code: 959
+      name: 'openai.stream.ttft_ms'
+      property:
+          viewInRecordSet: true
+    - code: 960
+      name: 'openai.duration_ms'
+      property:
+          viewInRecordSet: true
+    - code: 961
+      name: 'openai.stream.chunks'
+      property:
+          viewInRecordSet: true
+    - code: 962
+      name: 'openai.status'
+      property:
+          viewInRecordSet: true

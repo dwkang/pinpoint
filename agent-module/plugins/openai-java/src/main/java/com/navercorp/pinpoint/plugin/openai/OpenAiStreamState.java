@@ -1,0 +1,195 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.navercorp.pinpoint.plugin.openai;
+
+import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
+import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.openai.models.chat.completions.ChatCompletionChunk;
+import com.openai.models.completions.CompletionUsage;
+
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Per-stream accumulator, stored on the StreamResponse object returned to the caller.
+ * <p>
+ * Completion is recorded exactly once, at the first of:
+ * <ul>
+ *   <li>a chunk carrying usage (always the final chunk when include_usage is requested),</li>
+ *   <li>finish_reason seen for every requested choice, when include_usage was not requested,</li>
+ *   <li>the caller closing the stream (status=closed if the final chunk never arrived),</li>
+ *   <li>an exception thrown by the observed transform, i.e. the chunk's JSON mapping or validation (status=error).</li>
+ * </ul>
+ * Completion therefore does not depend on the caller remembering to close the stream.
+ * I/O failures and SSE error events are thrown by the SDK's SSE reader before the observed transform runs,
+ * so they are not seen here; such a stream completes as closed when the caller closes it.
+ */
+public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
+    private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiStreamState.class);
+
+    private final AsyncContext asyncContext;
+    private final long startNanos;
+    private final boolean includeUsage;
+    private final int expectedChoices;
+    private final boolean markError;
+    private final AtomicBoolean completed = new AtomicBoolean(false);
+
+    // Chunks are consumed by one thread at a time; close() may come from another, hence volatile.
+    private volatile long firstChunkNanos;
+    private volatile int chunks;
+    private volatile int finishedChoices;
+    private volatile String responseModel;
+    private volatile String responseId;
+    private final StringBuilder finishReasons = new StringBuilder();
+    private volatile CompletionUsage usage;
+
+    private volatile String status;
+    private volatile Throwable error;
+    private volatile long endNanos;
+
+    public OpenAiStreamState(AsyncContext asyncContext, long startNanos, boolean includeUsage, int expectedChoices, boolean markError) {
+        this.asyncContext = asyncContext;
+        this.startNanos = startNanos;
+        this.includeUsage = includeUsage;
+        this.expectedChoices = expectedChoices;
+        this.markError = markError;
+    }
+
+    public static OpenAiStreamState of(Object target) {
+        if (target instanceof OpenAiStreamStateAccessor) {
+            final Object state = ((OpenAiStreamStateAccessor) target)._$PINPOINT$_getOpenAiStreamState();
+            if (state instanceof OpenAiStreamState) {
+                return (OpenAiStreamState) state;
+            }
+        }
+        return null;
+    }
+
+    public boolean isCompleted() {
+        return completed.get();
+    }
+
+    public void onChunk(Object chunkObject) {
+        if (completed.get()) {
+            return;
+        }
+        chunks++;
+        if (firstChunkNanos == 0L) {
+            firstChunkNanos = System.nanoTime();
+        }
+        if (!(chunkObject instanceof ChatCompletionChunk)) {
+            return;
+        }
+        final ChatCompletionChunk chunk = (ChatCompletionChunk) chunkObject;
+        if (responseModel == null) {
+            try {
+                responseModel = chunk.model();
+            } catch (Throwable ignore) {
+                // absent on some chunks of some providers
+            }
+        }
+        if (responseId == null) {
+            try {
+                responseId = chunk.id();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+        try {
+            for (ChatCompletionChunk.Choice choice : chunk.choices()) {
+                final Optional<ChatCompletionChunk.Choice.FinishReason> reason = choice.finishReason();
+                if (reason.isPresent()) {
+                    finishedChoices++;
+                    synchronized (finishReasons) {
+                        OpenAiAttributes.appendReason(finishReasons, OpenAiAttributes.finishReason(reason.get()));
+                    }
+                }
+            }
+        } catch (Throwable th) {
+            debug("chunk.choices", th);
+        }
+        try {
+            final Optional<CompletionUsage> chunkUsage = chunk.usage();
+            if (chunkUsage.isPresent()) {
+                usage = chunkUsage.get();
+            }
+        } catch (Throwable th) {
+            debug("chunk.usage", th);
+        }
+
+        if (usage != null || (!includeUsage && finishedChoices >= expectedChoices)) {
+            complete(OpenAiConstants.STATUS_COMPLETED, null);
+        }
+    }
+
+    public void onError(Throwable throwable) {
+        complete(OpenAiConstants.STATUS_ERROR, throwable);
+    }
+
+    public void onClose() {
+        final String closeStatus = (usage != null || finishedChoices >= expectedChoices)
+                ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_CLOSED;
+        complete(closeStatus, null);
+    }
+
+    private void complete(String status, Throwable throwable) {
+        if (!completed.compareAndSet(false, true)) {
+            return;
+        }
+        this.status = status;
+        this.error = throwable;
+        this.endNanos = System.nanoTime();
+        AsyncCompletionRecorder.record(asyncContext, this);
+    }
+
+    @Override
+    public void record(SpanEventRecorder recorder) {
+        recorder.recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
+        recorder.recordApi(OpenAiCompletionMethodDescriptor.STREAM);
+        recorder.recordAttribute(OpenAiConstants.STATUS, status);
+        recorder.recordAttribute(OpenAiConstants.STREAM_CHUNKS, chunks);
+        if (firstChunkNanos != 0L) {
+            recorder.recordAttribute(OpenAiConstants.STREAM_TTFT_MS, OpenAiAttributes.toMillis(firstChunkNanos - startNanos));
+        }
+        recorder.recordAttribute(OpenAiConstants.DURATION_MS, OpenAiAttributes.toMillis(endNanos - startNanos));
+        if (responseModel != null) {
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_MODEL, responseModel);
+        }
+        if (responseId != null) {
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_ID, responseId);
+        }
+        final String reasons;
+        synchronized (finishReasons) {
+            reasons = finishReasons.toString();
+        }
+        if (!reasons.isEmpty()) {
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, reasons);
+        }
+        OpenAiAttributes.recordUsage(recorder, usage);
+        if (error != null) {
+            recorder.recordException(markError, error);
+        }
+    }
+
+    private static void debug(String what, Throwable th) {
+        if (logger.isDebugEnabled()) {
+            logger.debug("Failed to extract {}: {}", what, th.toString());
+        }
+    }
+}
