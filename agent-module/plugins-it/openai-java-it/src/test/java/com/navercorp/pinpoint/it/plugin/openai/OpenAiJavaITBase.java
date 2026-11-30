@@ -1,0 +1,410 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.navercorp.pinpoint.it.plugin.openai;
+
+import com.navercorp.pinpoint.bootstrap.plugin.test.ExpectedAnnotation;
+import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifier;
+import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifierHolder;
+import com.openai.client.OpenAIClient;
+import com.openai.client.okhttp.OpenAIOkHttpClient;
+import com.openai.core.http.StreamResponse;
+import com.openai.errors.OpenAIException;
+import com.openai.errors.RateLimitException;
+import com.openai.models.FunctionDefinition;
+import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.models.chat.completions.ChatCompletionChunk;
+import com.openai.models.chat.completions.ChatCompletionCreateParams;
+import com.openai.models.chat.completions.ChatCompletionStreamOptions;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.annotation;
+import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.anyAnnotationValue;
+import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.async;
+import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.event;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Runs the openai-java plugin against the real SDK (OkHttp client) and a local mock server.
+ * Only SDK API that exists unchanged in 3.0.0 - 4.x is used, because the class is compiled once and run
+ * against every version in {@code @Dependency}.
+ */
+public abstract class OpenAiJavaITBase {
+    private static final String OPENAI = "OPENAI";
+    private static final String OPENAI_INTERNAL = "OPENAI_INTERNAL";
+    private static final String ASYNC = "ASYNC";
+    private static final String ASYNC_INVOCATION = "Asynchronous Invocation";
+    private static final String STREAM_API = "OpenAI Chat Completion Stream";
+    private static final String ASYNC_RESULT_API = "OpenAI Chat Completion Async Result";
+
+    private static final String REQUEST_MODEL = "gen_ai.request.model";
+    private static final String RESPONSE_MODEL = "gen_ai.response.model";
+    private static final String INPUT_TOKENS = "gen_ai.usage.input_tokens";
+    private static final String OUTPUT_TOKENS = "gen_ai.usage.output_tokens";
+    private static final String FINISH_REASONS = "gen_ai.response.finish_reasons";
+    private static final String REQUEST_PARAMS = "gen_ai.request.params";
+    private static final String RESPONSE_ID = "gen_ai.response.id";
+    private static final String CACHED_TOKENS = "openai.usage.cached_tokens";
+    private static final String TOOL_CALLS = "openai.response.tool_calls";
+    private static final String TTFT_MS = "openai.stream.ttft_ms";
+    private static final String DURATION_MS = "openai.duration_ms";
+    private static final String CHUNKS = "openai.stream.chunks";
+    private static final String STATUS = "openai.status";
+    private static final String EXCEPTION_CHAIN_ID = "ExceptionChainId";
+
+    private static final String SERVICE_IMPL = "com.openai.services.blocking.chat.ChatCompletionServiceImpl";
+    private static final String SERVICE_ASYNC_IMPL = "com.openai.services.async.chat.ChatCompletionServiceAsyncImpl";
+    private static final String CREATE_PARAMS = "com.openai.models.chat.completions.ChatCompletionCreateParams";
+    private static final String REQUEST_OPTIONS = "com.openai.core.RequestOptions";
+    private static final String STREAM_RESPONSE_MAP = "com.openai.core.http.StreamResponseKt$map$1";
+    private static final String STREAM_STATE_ACCESSOR = "com.navercorp.pinpoint.plugin.openai.OpenAiStreamStateAccessor";
+
+    private static final String MODEL = "gpt-4o-mini";
+    private static final String AZURE_MODEL = "gpt-4o";
+    private static final String AZURE_HOST = "my-resource.openai.azure.com";
+    private static final String AZURE_HOST_AND_PORT = AZURE_HOST + ":8443";
+
+    private static MockOpenAiServer server;
+
+    private final List<OpenAIClient> clients = new ArrayList<>();
+
+    @BeforeAll
+    public static void beforeAll() throws Exception {
+        server = MockOpenAiServer.start();
+    }
+
+    @AfterAll
+    public static void afterAll() {
+        if (server != null) {
+            server.close();
+        }
+    }
+
+    @AfterEach
+    public void closeClients() {
+        for (OpenAIClient client : clients) {
+            client.close();
+        }
+        clients.clear();
+    }
+
+    @Test
+    public void create() throws Exception {
+        final OpenAIClient client = newClient();
+        final ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MODEL)
+                .addUserMessage("What is the weather in Seoul?")
+                .temperature(0.2)
+                .maxCompletionTokens(256)
+                .addFunctionTool(function("get_weather"))
+                .addFunctionTool(function("get_time"))
+                .addFunctionTool(function("get_news"))
+                .build();
+
+        final ChatCompletion completion = client.chat().completions().create(params);
+        assertEquals(MockOpenAiServer.COMPLETION_ID, completion.id());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(event(OPENAI, serviceMethod(SERVICE_IMPL, "create"), null, server.hostAndPort(), server.host(),
+                annotation(REQUEST_MODEL, MODEL),
+                annotation(REQUEST_PARAMS, "stream=false, temperature=0.2, max_completion_tokens=256, tools=3"),
+                annotation(RESPONSE_MODEL, MODEL + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
+                annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
+                annotation(FINISH_REASONS, "tool_calls"),
+                annotation(TOOL_CALLS, 2),
+                annotation(INPUT_TOKENS, 321L),
+                annotation(OUTPUT_TOKENS, 45L),
+                annotation(CACHED_TOKENS, 128L)));
+        verifier.verifyTraceCount(0);
+    }
+
+    @Test
+    public void createError() throws Exception {
+        final OpenAIClient client = newClient();
+        final ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MockOpenAiServer.MODEL_RATE_LIMITED)
+                .addUserMessage("Hello")
+                .build();
+
+        final RateLimitException error = assertThrows(RateLimitException.class, () -> client.chat().completions().create(params));
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(event(OPENAI, serviceMethod(SERVICE_IMPL, "create"), error, null, server.hostAndPort(), server.host(),
+                annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RATE_LIMITED),
+                annotation(REQUEST_PARAMS, "stream=false"),
+                // added by the agent's exception trace (profiler.exceptiontrace.enable=true in the default profile)
+                annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue())));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * include_usage, consumed with count() and never closed: completion is recorded on the usage chunk.
+     */
+    @Test
+    public void createStreamingWithUsageWithoutClose() throws Exception {
+        final OpenAIClient client = newClient();
+        final StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(MODEL, true));
+        assertStreamWrapper(stream, false);
+
+        assertEquals(MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, stream.stream().count());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(OPENAI_INTERNAL, STREAM_API, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
+                        annotation(FINISH_REASONS, "stop"),
+                        annotation(INPUT_TOKENS, 210L),
+                        annotation(OUTPUT_TOKENS, 37L))));
+
+        // closing after completion records nothing more
+        stream.close();
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * No include_usage, try-with-resources: completion is recorded on finish_reason, the later close() is a no-op.
+     */
+    @Test
+    public void createStreamingWithoutUsage() throws Exception {
+        final OpenAIClient client = newClient();
+        long chunks;
+        try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(MODEL, false))) {
+            chunks = stream.stream().count();
+        }
+        assertEquals(MockOpenAiServer.STREAM_CHUNKS, chunks);
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=false")),
+                event(OPENAI_INTERNAL, STREAM_API, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS, MODEL,
+                        annotation(FINISH_REASONS, "stop"))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * The caller stops after 2 chunks and closes the stream: status=closed.
+     */
+    @Test
+    public void createStreamingClosedEarly() throws Exception {
+        final OpenAIClient client = newClient();
+        try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(MODEL, true))) {
+            final Iterator<ChatCompletionChunk> iterator = stream.stream().iterator();
+            iterator.next();
+            iterator.next();
+        }
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(OPENAI_INTERNAL, STREAM_API, streamCompletion("closed", 2, MODEL)));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * responseValidation=true wraps the stream twice (validate() around the JSON mapping): the outer wrapper is the
+     * one observed. The Azure resource URL (routed to the mock server through an HTTP proxy) becomes the destination.
+     */
+    @Test
+    public void createStreamingWithResponseValidationAndAzureBaseUrl() throws Exception {
+        final OpenAIClient client = track(OpenAIOkHttpClient.builder()
+                .baseUrl("http://" + AZURE_HOST_AND_PORT)
+                .apiKey("it-test-key")
+                .proxy(server.proxy())
+                .responseValidation(true)
+                .maxRetries(0)
+                .build());
+        long chunks;
+        try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(AZURE_MODEL, true))) {
+            assertStreamWrapper(stream, true);
+            chunks = stream.stream().count();
+        }
+        assertEquals(MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, chunks);
+        final String requestUri = lastOf(server.requestUris());
+        assertTrue(requestUri.startsWith("http://" + AZURE_HOST_AND_PORT + "/openai/deployments/" + AZURE_MODEL + "/chat/completions"), requestUri);
+        assertEquals(AZURE_HOST_AND_PORT, lastOf(server.requestHosts()));
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, AZURE_HOST_AND_PORT, AZURE_HOST,
+                        annotation(REQUEST_MODEL, AZURE_MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(OPENAI_INTERNAL, STREAM_API, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, AZURE_MODEL,
+                        annotation(FINISH_REASONS, "stop"),
+                        annotation(INPUT_TOKENS, 210L),
+                        annotation(OUTPUT_TOKENS, 37L))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * The future completes on an OkHttp dispatcher thread: the result is recorded in an async child trace.
+     */
+    @Test
+    public void createAsync() throws Exception {
+        final OpenAIClient client = newClient();
+        final ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MODEL)
+                .addUserMessage("Hello")
+                .build();
+
+        final ChatCompletion completion = client.async().chat().completions().create(params).get(10, TimeUnit.SECONDS);
+        assertEquals(MockOpenAiServer.COMPLETION_ID, completion.id());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.awaitTrace(event(ASYNC, ASYNC_INVOCATION), 20, 5000);
+        verifier.printCache();
+        verifier.verifyTrace(async(
+                event(OPENAI, serviceMethod(SERVICE_ASYNC_IMPL, "create"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=false")),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, ASYNC_RESULT_API,
+                        annotation(STATUS, "completed"),
+                        annotation(DURATION_MS, anyAnnotationValue()),
+                        annotation(RESPONSE_MODEL, MODEL + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
+                        annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
+                        annotation(FINISH_REASONS, "tool_calls"),
+                        annotation(TOOL_CALLS, 2),
+                        annotation(INPUT_TOKENS, 321L),
+                        annotation(OUTPUT_TOKENS, 45L),
+                        annotation(CACHED_TOKENS, 128L))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * Known limitation, pinned here: an SSE error event (and any I/O error) is thrown by the SDK's innermost SSE
+     * sequence, upstream of the observed {@code $transform}. The plugin does not see the exception; the stream is
+     * recorded as closed when the caller closes it.
+     */
+    @Test
+    public void createStreamingErrorEvent() throws Exception {
+        final OpenAIClient client = newClient();
+        try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(MockOpenAiServer.MODEL_STREAM_ERROR, true))) {
+            assertThrows(OpenAIException.class, () -> stream.stream().count());
+        }
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_STREAM_ERROR),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(OPENAI_INTERNAL, STREAM_API, streamCompletion("closed", 2, MockOpenAiServer.MODEL_STREAM_ERROR)));
+        verifier.verifyTraceCount(0);
+    }
+
+    private OpenAIClient newClient() {
+        return track(OpenAIOkHttpClient.builder()
+                .baseUrl(server.baseUrl())
+                .apiKey("it-test-key")
+                .maxRetries(0)
+                .build());
+    }
+
+    private OpenAIClient track(OpenAIClient client) {
+        clients.add(client);
+        return client;
+    }
+
+    private static ChatCompletionCreateParams streamParams(String model, boolean includeUsage) {
+        final ChatCompletionCreateParams.Builder builder = ChatCompletionCreateParams.builder()
+                .model(model)
+                .addUserMessage("Say hello");
+        if (includeUsage) {
+            builder.streamOptions(ChatCompletionStreamOptions.builder().includeUsage(true).build());
+        }
+        return builder.build();
+    }
+
+    private static FunctionDefinition function(String name) {
+        return FunctionDefinition.builder().name(name).build();
+    }
+
+    /** Annotations of a stream completion event, in recording order; {@code tail} follows the response id. */
+    private static ExpectedAnnotation[] streamCompletion(String status, int chunks, String model, ExpectedAnnotation... tail) {
+        final ExpectedAnnotation[] head = {
+                annotation(STATUS, status),
+                annotation(CHUNKS, chunks),
+                annotation(TTFT_MS, anyAnnotationValue()),
+                annotation(DURATION_MS, anyAnnotationValue()),
+                annotation(RESPONSE_MODEL, model + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
+                annotation(RESPONSE_ID, MockOpenAiServer.STREAM_ID)
+        };
+        final ExpectedAnnotation[] all = new ExpectedAnnotation[head.length + tail.length];
+        System.arraycopy(head, 0, all, 0, head.length);
+        System.arraycopy(tail, 0, all, head.length, tail.length);
+        return all;
+    }
+
+    /**
+     * The object returned to the caller is the outermost {@code StreamResponseKt$map$1} and carries the plugin's
+     * state field. With responseValidation it wraps another map wrapper (JSON mapping), otherwise the SSE response.
+     */
+    private static void assertStreamWrapper(Object streamResponse, boolean responseValidation) throws Exception {
+        final Class<?> wrapperClass = streamResponse.getClass();
+        assertEquals(STREAM_RESPONSE_MAP, wrapperClass.getName());
+        assertTrue(implementsInterface(wrapperClass, STREAM_STATE_ACCESSOR), "no " + STREAM_STATE_ACCESSOR + " on " + wrapperClass);
+
+        final Field thisMap = wrapperClass.getDeclaredField("$this_map");
+        thisMap.setAccessible(true);
+        final String innerClassName = thisMap.get(streamResponse).getClass().getName();
+        if (responseValidation) {
+            assertEquals(STREAM_RESPONSE_MAP, innerClassName);
+        } else {
+            assertNotEquals(STREAM_RESPONSE_MAP, innerClassName);
+        }
+    }
+
+    private static boolean implementsInterface(Class<?> clazz, String interfaceName) {
+        for (Class<?> each : clazz.getInterfaces()) {
+            if (each.getName().equals(interfaceName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Method serviceMethod(String className, String methodName) throws Exception {
+        return Class.forName(className).getDeclaredMethod(methodName, Class.forName(CREATE_PARAMS), Class.forName(REQUEST_OPTIONS));
+    }
+
+    private static String lastOf(List<String> values) {
+        return values.get(values.size() - 1);
+    }
+}
