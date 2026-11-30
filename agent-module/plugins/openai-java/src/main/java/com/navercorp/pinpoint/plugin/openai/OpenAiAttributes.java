@@ -1,0 +1,281 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.navercorp.pinpoint.plugin.openai;
+
+import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.openai.core.ClientOptions;
+import com.openai.models.ChatModel;
+import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.models.chat.completions.ChatCompletionChunk;
+import com.openai.models.chat.completions.ChatCompletionCreateParams;
+import com.openai.models.chat.completions.ChatCompletionStreamOptions;
+import com.openai.models.completions.CompletionUsage;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Extracts span attributes from openai-java model objects.
+ * <p>
+ * openai-java accessors for required fields throw OpenAIInvalidDataException when the field is
+ * missing, so every extraction is guarded: a broken field must never break the application call.
+ * Message content (prompts, completions) is deliberately not captured.
+ */
+final class OpenAiAttributes {
+    private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiAttributes.class);
+    private static final int MAX_EXPECTED_CHOICES = 128;
+
+    private OpenAiAttributes() {
+    }
+
+    static Object firstArg(Object[] args) {
+        return (args != null && args.length > 0) ? args[0] : null;
+    }
+
+    static void recordDestination(SpanEventRecorder recorder, Object target) {
+        if (!(target instanceof ClientOptionsGetter)) {
+            return;
+        }
+        try {
+            final ClientOptions options = ((ClientOptionsGetter) target)._$PINPOINT$_getClientOptions();
+            if (options == null) {
+                return;
+            }
+            final URI uri = URI.create(options.baseUrl());
+            final String host = uri.getHost();
+            if (host == null) {
+                return;
+            }
+            final int port = uri.getPort();
+            recorder.recordEndPoint(port > 0 ? host + ":" + port : host);
+            recorder.recordDestinationId(host);
+        } catch (Throwable th) {
+            debug("recordDestination", th);
+        }
+    }
+
+    static void recordRequest(SpanEventRecorder recorder, Object paramsObject, boolean stream) {
+        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+            return;
+        }
+        final ChatCompletionCreateParams params = (ChatCompletionCreateParams) paramsObject;
+        final String model = requestModel(params);
+        if (model != null) {
+            recorder.recordAttribute(OpenAiConstants.REQUEST_MODEL, model);
+        }
+        final String requestParams = requestParams(params, stream);
+        if (requestParams != null) {
+            recorder.recordAttribute(OpenAiConstants.REQUEST_PARAMS, requestParams);
+        }
+    }
+
+    private static String requestModel(ChatCompletionCreateParams params) {
+        try {
+            final ChatModel model = params.model();
+            if (model == null) {
+                return null;
+            }
+            try {
+                return model.asString();
+            } catch (Throwable ignore) {
+                return String.valueOf(model);
+            }
+        } catch (Throwable th) {
+            debug("requestModel", th);
+            return null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String requestParams(ChatCompletionCreateParams params, boolean stream) {
+        try {
+            final StringBuilder sb = new StringBuilder(64);
+            sb.append("stream=").append(stream);
+            append(sb, "temperature", params.temperature());
+            append(sb, "top_p", params.topP());
+            final Optional<Long> maxCompletionTokens = params.maxCompletionTokens();
+            if (maxCompletionTokens.isPresent()) {
+                append(sb, "max_completion_tokens", maxCompletionTokens);
+            } else {
+                append(sb, "max_tokens", params.maxTokens());
+            }
+            append(sb, "n", params.n());
+            final Optional<? extends List<?>> tools = params.tools();
+            if (tools.isPresent()) {
+                sb.append(", tools=").append(tools.get().size());
+            }
+            if (stream) {
+                sb.append(", include_usage=").append(includeUsage(params));
+            }
+            return sb.toString();
+        } catch (Throwable th) {
+            debug("requestParams", th);
+            return null;
+        }
+    }
+
+    private static void append(StringBuilder sb, String name, Optional<?> value) {
+        if (value != null && value.isPresent()) {
+            sb.append(", ").append(name).append('=').append(value.get());
+        }
+    }
+
+    static boolean includeUsage(Object paramsObject) {
+        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+            return false;
+        }
+        try {
+            final Optional<ChatCompletionStreamOptions> options = ((ChatCompletionCreateParams) paramsObject).streamOptions();
+            if (!options.isPresent()) {
+                return false;
+            }
+            final Optional<Boolean> includeUsage = options.get().includeUsage();
+            return includeUsage.isPresent() && includeUsage.get();
+        } catch (Throwable th) {
+            debug("includeUsage", th);
+            return false;
+        }
+    }
+
+    static int expectedChoices(Object paramsObject) {
+        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+            return 1;
+        }
+        try {
+            final Optional<Long> n = ((ChatCompletionCreateParams) paramsObject).n();
+            if (!n.isPresent()) {
+                return 1;
+            }
+            return (int) Math.max(1L, Math.min(n.get(), MAX_EXPECTED_CHOICES));
+        } catch (Throwable th) {
+            debug("expectedChoices", th);
+            return 1;
+        }
+    }
+
+    static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
+        if (!(resultObject instanceof ChatCompletion)) {
+            return;
+        }
+        final ChatCompletion completion = (ChatCompletion) resultObject;
+        try {
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_MODEL, completion.model());
+        } catch (Throwable th) {
+            debug("response.model", th);
+        }
+        try {
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_ID, completion.id());
+        } catch (Throwable th) {
+            debug("response.id", th);
+        }
+        try {
+            final StringBuilder reasons = new StringBuilder();
+            int toolCalls = 0;
+            for (ChatCompletion.Choice choice : completion.choices()) {
+                appendReason(reasons, finishReason(choice.finishReason()));
+                final Optional<? extends List<?>> calls = choice.message().toolCalls();
+                if (calls.isPresent()) {
+                    toolCalls += calls.get().size();
+                }
+            }
+            if (reasons.length() > 0) {
+                recorder.recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, reasons.toString());
+            }
+            if (toolCalls > 0) {
+                recorder.recordAttribute(OpenAiConstants.RESPONSE_TOOL_CALLS, toolCalls);
+            }
+        } catch (Throwable th) {
+            debug("response.choices", th);
+        }
+        try {
+            final Optional<CompletionUsage> usage = completion.usage();
+            if (usage.isPresent()) {
+                recordUsage(recorder, usage.get());
+            }
+        } catch (Throwable th) {
+            debug("response.usage", th);
+        }
+    }
+
+    static void recordUsage(SpanEventRecorder recorder, CompletionUsage usage) {
+        if (usage == null) {
+            return;
+        }
+        try {
+            recorder.recordAttribute(OpenAiConstants.USAGE_INPUT_TOKENS, usage.promptTokens());
+            recorder.recordAttribute(OpenAiConstants.USAGE_OUTPUT_TOKENS, usage.completionTokens());
+        } catch (Throwable th) {
+            debug("usage.tokens", th);
+        }
+        try {
+            final Optional<CompletionUsage.PromptTokensDetails> details = usage.promptTokensDetails();
+            if (details.isPresent()) {
+                final Optional<Long> cached = details.get().cachedTokens();
+                if (cached.isPresent() && cached.get() > 0) {
+                    recorder.recordAttribute(OpenAiConstants.USAGE_CACHED_TOKENS, cached.get().longValue());
+                }
+            }
+        } catch (Throwable th) {
+            debug("usage.cached", th);
+        }
+    }
+
+    static String finishReason(ChatCompletion.Choice.FinishReason reason) {
+        if (reason == null) {
+            return null;
+        }
+        try {
+            return reason.asString();
+        } catch (Throwable ignore) {
+            return String.valueOf(reason);
+        }
+    }
+
+    static String finishReason(ChatCompletionChunk.Choice.FinishReason reason) {
+        if (reason == null) {
+            return null;
+        }
+        try {
+            return reason.asString();
+        } catch (Throwable ignore) {
+            return String.valueOf(reason);
+        }
+    }
+
+    static void appendReason(StringBuilder sb, String reason) {
+        if (reason == null) {
+            return;
+        }
+        if (sb.length() > 0) {
+            sb.append(',');
+        }
+        sb.append(reason);
+    }
+
+    static long toMillis(long nanos) {
+        return Math.max(0L, nanos / 1_000_000L);
+    }
+
+    private static void debug(String what, Throwable th) {
+        if (logger.isDebugEnabled()) {
+            logger.debug("Failed to extract {}: {}", what, th.toString());
+        }
+    }
+}

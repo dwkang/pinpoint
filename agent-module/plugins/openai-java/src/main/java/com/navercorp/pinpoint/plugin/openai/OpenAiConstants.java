@@ -1,0 +1,53 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.navercorp.pinpoint.plugin.openai;
+
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
+import com.navercorp.pinpoint.common.trace.AnnotationKeyProvider;
+import com.navercorp.pinpoint.common.trace.ServiceType;
+import com.navercorp.pinpoint.common.trace.ServiceTypeProvider;
+
+public final class OpenAiConstants {
+    private OpenAiConstants() {
+    }
+
+    /** The request itself: terminal node in the server map, keyed by the base URL host. */
+    public static final ServiceType OPENAI = ServiceTypeProvider.getByName("OPENAI");
+    /** Completion events recorded later through an AsyncContext (stream end, async future). */
+    public static final ServiceType OPENAI_INTERNAL = ServiceTypeProvider.getByName("OPENAI_INTERNAL");
+
+    // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*),
+    // and use an openai.* namespace for provider- or Pinpoint-specific values.
+    public static final AnnotationKey REQUEST_MODEL = AnnotationKeyProvider.getByCode(950);
+    public static final AnnotationKey RESPONSE_MODEL = AnnotationKeyProvider.getByCode(951);
+    public static final AnnotationKey USAGE_INPUT_TOKENS = AnnotationKeyProvider.getByCode(952);
+    public static final AnnotationKey USAGE_OUTPUT_TOKENS = AnnotationKeyProvider.getByCode(953);
+    public static final AnnotationKey RESPONSE_FINISH_REASONS = AnnotationKeyProvider.getByCode(954);
+    public static final AnnotationKey REQUEST_PARAMS = AnnotationKeyProvider.getByCode(955);
+    public static final AnnotationKey RESPONSE_ID = AnnotationKeyProvider.getByCode(956);
+    public static final AnnotationKey USAGE_CACHED_TOKENS = AnnotationKeyProvider.getByCode(957);
+    public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(958);
+    public static final AnnotationKey STREAM_TTFT_MS = AnnotationKeyProvider.getByCode(959);
+    public static final AnnotationKey DURATION_MS = AnnotationKeyProvider.getByCode(960);
+    public static final AnnotationKey STREAM_CHUNKS = AnnotationKeyProvider.getByCode(961);
+    public static final AnnotationKey STATUS = AnnotationKeyProvider.getByCode(962);
+
+    public static final String STATUS_COMPLETED = "completed";
+    /** The caller closed the stream before the final chunk arrived. */
+    public static final String STATUS_CLOSED = "closed";
+    public static final String STATUS_ERROR = "error";
+}
