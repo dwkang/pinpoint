@@ -1,0 +1,348 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.navercorp.pinpoint.plugin.anthropic;
+
+import com.anthropic.backends.Backend;
+import com.anthropic.core.ClientOptions;
+import com.anthropic.core.http.HttpClient;
+import com.anthropic.models.messages.ContentBlock;
+import com.anthropic.models.messages.Message;
+import com.anthropic.models.messages.MessageCreateParams;
+import com.anthropic.models.messages.Model;
+import com.anthropic.models.messages.StopReason;
+import com.anthropic.models.messages.ThinkingConfigParam;
+import com.anthropic.models.messages.Usage;
+import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Extracts span attributes from anthropic-java model objects.
+ * <p>
+ * anthropic-java accessors for required fields throw AnthropicInvalidDataException when the field is missing, so every
+ * extraction is guarded: a broken field must never break the application call. Message content (prompts, completions)
+ * is deliberately not captured.
+ * <p>
+ * The plugin is compiled against 2.2.0. Every SDK method called here exists with the same descriptor in 2.0.0 - 3.x,
+ * except {@code ClientOptions.baseUrl()}, which appeared in 2.2.0, and {@code MessageCreateParams.temperature()/topP()/
+ * topK()}, which 3.0.0 removed. Both are called behind a flag that the first NoSuchMethodError sets.
+ */
+final class AnthropicAttributes {
+    private static final PluginLogger logger = PluginLogManager.getLogger(AnthropicAttributes.class);
+
+    static final long UNKNOWN_TOKENS = -1L;
+
+    /**
+     * Set once the SDK in use turns out to have no sampling parameters (anthropic-java 3.x), so that NoSuchMethodError
+     * is thrown at most once per class loader.
+     */
+    private static volatile boolean samplingParamsRemoved = false;
+    /** Set once ClientOptions turns out to have no baseUrl() (anthropic-java 2.0.x/2.1.x). */
+    private static volatile boolean clientOptionsBaseUrlMissing = false;
+
+    private AnthropicAttributes() {
+    }
+
+    static Object firstArg(Object[] args) {
+        return (args != null && args.length > 0) ? args[0] : null;
+    }
+
+    static void recordDestination(SpanEventRecorder recorder, Object target) {
+        if (!(target instanceof ClientOptionsGetter)) {
+            return;
+        }
+        try {
+            final ClientOptions options = ((ClientOptionsGetter) target)._$PINPOINT$_getClientOptions();
+            if (options == null) {
+                return;
+            }
+            // The Anthropic API, or the base URL of a Bedrock / Vertex AI backend or of a gateway.
+            final String baseUrl = baseUrl(options);
+            if (baseUrl == null) {
+                return;
+            }
+            final URI uri = URI.create(baseUrl);
+            final String host = uri.getHost();
+            if (host == null) {
+                return;
+            }
+            final int port = uri.getPort();
+            recorder.recordEndPoint(port > 0 ? host + ":" + port : host);
+            recorder.recordDestinationId(host);
+        } catch (Throwable th) {
+            debug("recordDestination", th);
+        }
+    }
+
+    /**
+     * {@code ClientOptions.baseUrl()}, which client builders fill from 2.58.0 on, whatever the HTTP client. Before, it
+     * is null (2.2.0+) or missing (2.0.x/2.1.x), and the base URL is read from the backend of the OkHttp-based HTTP
+     * client.
+     */
+    static String baseUrl(ClientOptions options) {
+        if (!clientOptionsBaseUrlMissing) {
+            try {
+                final String baseUrl = options.baseUrl();
+                if (baseUrl != null) {
+                    return baseUrl;
+                }
+            } catch (NoSuchMethodError missingBefore220) {
+                clientOptionsBaseUrlMissing = true;
+            }
+        }
+        return backendBaseUrl(options);
+    }
+
+    private static String backendBaseUrl(Object options) {
+        if (!(options instanceof OriginalHttpClientGetter)) {
+            return null;
+        }
+        HttpClient httpClient = ((OriginalHttpClientGetter) options)._$PINPOINT$_getOriginalHttpClient();
+        // 2.2.0 - 2.57.0: PhantomReachableClosingHttpClient(OkHttpClient); 2.0.x/2.1.x: the OkHttpClient itself
+        if (httpClient instanceof HttpClientDelegateGetter) {
+            httpClient = ((HttpClientDelegateGetter) httpClient)._$PINPOINT$_getDelegateHttpClient();
+        }
+        if (!(httpClient instanceof BackendGetter)) {
+            return null;
+        }
+        final Backend backend = ((BackendGetter) httpClient)._$PINPOINT$_getBackend();
+        return backend == null ? null : backend.baseUrl();
+    }
+
+    static void recordRequest(SpanEventRecorder recorder, Object paramsObject, boolean stream) {
+        if (!(paramsObject instanceof MessageCreateParams)) {
+            return;
+        }
+        final MessageCreateParams params = (MessageCreateParams) paramsObject;
+        final String model = requestModel(params);
+        if (model != null) {
+            recorder.recordAttribute(AnthropicConstants.REQUEST_MODEL, model);
+        }
+        recorder.recordAttribute(AnthropicConstants.REQUEST_PARAMS, requestParams(params, stream));
+    }
+
+    private static String requestModel(MessageCreateParams params) {
+        try {
+            return modelName(params.model());
+        } catch (Throwable th) {
+            debug("request.model", th);
+            return null;
+        }
+    }
+
+    static String modelName(Model model) {
+        if (model == null) {
+            return null;
+        }
+        try {
+            return model.asString();
+        } catch (Throwable ignore) {
+            return String.valueOf(model);
+        }
+    }
+
+    /** e.g. {@code stream=true, temperature=0.2, max_tokens=1024, thinking=enabled(budget_tokens=2048), tools=3} */
+    private static String requestParams(MessageCreateParams params, boolean stream) {
+        final StringBuilder sb = new StringBuilder(64);
+        sb.append("stream=").append(stream);
+        appendSamplingParams(sb, params);
+        try {
+            sb.append(", max_tokens=").append(params.maxTokens());
+        } catch (Throwable th) {
+            debug("request.max_tokens", th);
+        }
+        appendThinking(sb, params);
+        try {
+            final Optional<? extends List<?>> tools = params.tools();
+            if (tools.isPresent()) {
+                sb.append(", tools=").append(tools.get().size());
+            }
+        } catch (Throwable th) {
+            debug("request.tools", th);
+        }
+        return sb.toString();
+    }
+
+    private static void appendSamplingParams(StringBuilder sb, MessageCreateParams params) {
+        if (samplingParamsRemoved) {
+            return;
+        }
+        try {
+            append(sb, "temperature", params.temperature());
+            append(sb, "top_p", params.topP());
+            append(sb, "top_k", params.topK());
+        } catch (NoSuchMethodError removedIn3x) {
+            samplingParamsRemoved = true;
+        } catch (Throwable th) {
+            debug("request.sampling", th);
+        }
+    }
+
+    private static void appendThinking(StringBuilder sb, MessageCreateParams params) {
+        try {
+            final Optional<ThinkingConfigParam> thinking = params.thinking();
+            if (!thinking.isPresent()) {
+                return;
+            }
+            final ThinkingConfigParam config = thinking.get();
+            if (config.isEnabled()) {
+                sb.append(", thinking=enabled(budget_tokens=").append(config.asEnabled().budgetTokens()).append(')');
+                return;
+            }
+            // disabled, or a type added after 2.2.0 (3.x: adaptive, between_tools)
+            final String type = unionVariant(config.toString());
+            if (type != null) {
+                sb.append(", thinking=").append(type);
+            }
+        } catch (Throwable th) {
+            debug("request.thinking", th);
+        }
+    }
+
+    /**
+     * The variant of a union from its {@code toString()}, {@code Union{variantName=...}}, in snake case. Every
+     * anthropic-java version formats its unions this way, so this names variants that the plugin cannot reference
+     * because they are newer than the SDK it is compiled against.
+     */
+    static String unionVariant(String unionString) {
+        if (unionString == null) {
+            return null;
+        }
+        final int open = unionString.indexOf('{');
+        final int equals = unionString.indexOf('=', open + 1);
+        if (open < 0 || equals <= open + 1) {
+            return null;
+        }
+        final String variant = unionString.substring(open + 1, equals);
+        if (variant.startsWith("_")) {
+            // _unknown: JSON that this SDK version does not model
+            return null;
+        }
+        final StringBuilder sb = new StringBuilder(variant.length() + 4);
+        for (int i = 0; i < variant.length(); i++) {
+            final char ch = variant.charAt(i);
+            if (!Character.isLetterOrDigit(ch)) {
+                return null;
+            }
+            if (Character.isUpperCase(ch)) {
+                sb.append('_').append(Character.toLowerCase(ch));
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void append(StringBuilder sb, String name, Optional<?> value) {
+        if (value != null && value.isPresent()) {
+            sb.append(", ").append(name).append('=').append(value.get());
+        }
+    }
+
+    static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
+        if (!(resultObject instanceof Message)) {
+            return;
+        }
+        final Message message = (Message) resultObject;
+        try {
+            final String model = modelName(message.model());
+            if (model != null) {
+                recorder.recordAttribute(AnthropicConstants.RESPONSE_MODEL, model);
+            }
+        } catch (Throwable th) {
+            debug("response.model", th);
+        }
+        try {
+            recorder.recordAttribute(AnthropicConstants.RESPONSE_ID, message.id());
+        } catch (Throwable th) {
+            debug("response.id", th);
+        }
+        try {
+            final Optional<StopReason> stopReason = message.stopReason();
+            if (stopReason.isPresent()) {
+                recorder.recordAttribute(AnthropicConstants.RESPONSE_FINISH_REASONS, stopReason(stopReason.get()));
+            }
+        } catch (Throwable th) {
+            debug("response.stop_reason", th);
+        }
+        try {
+            int toolUse = 0;
+            for (ContentBlock block : message.content()) {
+                if (block.isToolUse()) {
+                    toolUse++;
+                }
+            }
+            if (toolUse > 0) {
+                recorder.recordAttribute(AnthropicConstants.RESPONSE_TOOL_USE, toolUse);
+            }
+        } catch (Throwable th) {
+            debug("response.content", th);
+        }
+        try {
+            final Usage usage = message.usage();
+            recordUsage(recorder, usage.inputTokens(), usage.outputTokens(),
+                    usage.cacheReadInputTokens().orElse(0L), usage.cacheCreationInputTokens().orElse(0L));
+        } catch (Throwable th) {
+            debug("response.usage", th);
+        }
+    }
+
+    /**
+     * The Anthropic API counts cache reads and writes apart from {@code input_tokens}. gen_ai.usage.input_tokens is
+     * their sum, every input token, as the semconv defines it (and as openai-java's prompt_tokens and the SDK's own
+     * OpenTelemetry spans report it); the cache counts are recorded on their own as well.
+     *
+     * @param outputTokens {@link #UNKNOWN_TOKENS} when not known, e.g. a stream closed before its message_delta
+     */
+    static void recordUsage(SpanEventRecorder recorder, long inputTokens, long outputTokens, long cacheReadInputTokens, long cacheCreationInputTokens) {
+        recorder.recordAttribute(AnthropicConstants.USAGE_INPUT_TOKENS, inputTokens + cacheReadInputTokens + cacheCreationInputTokens);
+        if (outputTokens != UNKNOWN_TOKENS) {
+            recorder.recordAttribute(AnthropicConstants.USAGE_OUTPUT_TOKENS, outputTokens);
+        }
+        if (cacheReadInputTokens > 0) {
+            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_READ_INPUT_TOKENS, cacheReadInputTokens);
+        }
+        if (cacheCreationInputTokens > 0) {
+            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_CREATION_INPUT_TOKENS, cacheCreationInputTokens);
+        }
+    }
+
+    static String stopReason(StopReason reason) {
+        if (reason == null) {
+            return null;
+        }
+        try {
+            return reason.asString();
+        } catch (Throwable ignore) {
+            return String.valueOf(reason);
+        }
+    }
+
+    static long toMillis(long nanos) {
+        return Math.max(0L, nanos / 1_000_000L);
+    }
+
+    static void debug(String what, Throwable th) {
+        if (logger.isDebugEnabled()) {
+            logger.debug("Failed to extract {}: {}", what, th.toString());
+        }
+    }
+}

@@ -1,0 +1,52 @@
+# The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811) and OPENAI (2820/2821). The web
+# server map shows a code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted
+# the call.
+# The gen_ai.* keys (950~956) are shared with the other LLM SDK plugins and defined in commons AnnotationKey.
+# NOTE: 963~969 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
+serviceTypes:
+    - code: 2830
+      name: 'ANTHROPIC'
+      desc: 'ANTHROPIC'
+      property:
+          terminal: true
+          recordStatistics: true
+          includeDestinationId: true
+      matcher:
+          type: 'exact'
+          code: 950 # gen_ai.request.model
+    - code: 2831
+      name: 'ANTHROPIC_INTERNAL'
+      desc: 'ANTHROPIC'
+      matcher:
+          type: 'exact'
+          code: 969 # anthropic.status
+
+annotationKeys:
+    - code: 963
+      name: 'anthropic.usage.cache_read_input_tokens'
+      property:
+          viewInRecordSet: true
+    - code: 964
+      name: 'anthropic.usage.cache_creation_input_tokens'
+      property:
+          viewInRecordSet: true
+    - code: 965
+      name: 'anthropic.response.tool_use'
+      property:
+          viewInRecordSet: true
+    - code: 966
+      name: 'anthropic.stream.ttft_ms'
+      property:
+          viewInRecordSet: true
+    - code: 967
+      name: 'anthropic.duration_ms'
+      property:
+          viewInRecordSet: true
+    - code: 968
+      name: 'anthropic.stream.events'
+      property:
+          viewInRecordSet: true
+    - code: 969
+      name: 'anthropic.status'
+      property:
+          viewInRecordSet: true

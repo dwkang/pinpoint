@@ -1,0 +1,197 @@
+/*
+ * Copyright 2026 NAVER Corp.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.navercorp.pinpoint.plugin.anthropic;
+
+import com.navercorp.pinpoint.bootstrap.instrument.InstrumentClass;
+import com.navercorp.pinpoint.bootstrap.instrument.InstrumentException;
+import com.navercorp.pinpoint.bootstrap.instrument.InstrumentMethod;
+import com.navercorp.pinpoint.bootstrap.instrument.Instrumentor;
+import com.navercorp.pinpoint.bootstrap.instrument.transformer.MatchableTransformTemplate;
+import com.navercorp.pinpoint.bootstrap.instrument.transformer.MatchableTransformTemplateAware;
+import com.navercorp.pinpoint.bootstrap.instrument.transformer.TransformCallback;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
+import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPlugin;
+import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPluginSetupContext;
+import com.navercorp.pinpoint.plugin.anthropic.interceptor.MessageCreateAsyncInterceptor;
+import com.navercorp.pinpoint.plugin.anthropic.interceptor.MessageCreateInterceptor;
+import com.navercorp.pinpoint.plugin.anthropic.interceptor.MessageCreateStreamingInterceptor;
+import com.navercorp.pinpoint.plugin.anthropic.interceptor.StreamResponseCloseInterceptor;
+import com.navercorp.pinpoint.plugin.anthropic.interceptor.StreamResponseStreamInterceptor;
+
+import java.security.ProtectionDomain;
+
+/**
+ * Pinpoint plugin for anthropic-java 2.x / 3.x Messages.
+ * <p>
+ * anthropic-java is generated like openai-java, so the same hooks apply. Pinpoint interceptors cannot replace return
+ * values, so instead of wrapping the SDK's responses:
+ * <ul>
+ *   <li>sync: the top-level {@code MessageServiceImpl.create} is intercepted, which already returns the parsed
+ *   Message (the raw-response API used directly is not covered);</li>
+ *   <li>async: a {@code whenComplete} callback is attached to the returned future;</li>
+ *   <li>streaming: state is stored on the returned StreamResponse wrapper and its captured {@code $transform} is
+ *   swapped for an event-observing one when {@code stream()} is called.</li>
+ * </ul>
+ */
+public class AnthropicPlugin implements ProfilerPlugin, MatchableTransformTemplateAware {
+    static final String MESSAGE_SERVICE = "com.anthropic.services.blocking.MessageServiceImpl";
+    static final String MESSAGE_SERVICE_ASYNC = "com.anthropic.services.async.MessageServiceAsyncImpl";
+    /** Anonymous object created by the internal extension {@code StreamResponse<T>.map(transform)} in StreamResponse.kt. */
+    static final String STREAM_RESPONSE_MAP = "com.anthropic.core.http.StreamResponseKt$map$1";
+    static final String STREAM_TRANSFORM_FIELD = "$transform";
+
+    static final String CREATE_PARAMS = "com.anthropic.models.messages.MessageCreateParams";
+    static final String REQUEST_OPTIONS = "com.anthropic.core.RequestOptions";
+
+    // Before 2.58.0, ClientOptions.baseUrl() is null (2.2.0+) or missing (2.0.x/2.1.x) for a client built by
+    // AnthropicOkHttpClient: the base URL is only in the backend of the OkHttp-based HTTP client, which ClientOptions
+    // keeps as originalHttpClient, wrapped in a PhantomReachableClosingHttpClient from 2.2.0 on.
+    static final String CLIENT_OPTIONS = "com.anthropic.core.ClientOptions";
+    static final String CLOSING_HTTP_CLIENT = "com.anthropic.core.http.PhantomReachableClosingHttpClient";
+    static final String OKHTTP_HTTP_CLIENT = "com.anthropic.client.okhttp.OkHttpClient";
+
+    private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
+    private MatchableTransformTemplate transformTemplate;
+
+    @Override
+    public void setup(ProfilerPluginSetupContext context) {
+        final AnthropicPluginConfig config = new AnthropicPluginConfig(context.getConfig());
+        if (!config.isEnable()) {
+            logger.info("Disable {}", this.getClass().getSimpleName());
+            return;
+        }
+        logger.info("{} config:{}", this.getClass().getSimpleName(), config);
+
+        transformTemplate.transform(MESSAGE_SERVICE, MessageServiceTransform.class);
+        transformTemplate.transform(CLIENT_OPTIONS, ClientOptionsTransform.class);
+        transformTemplate.transform(CLOSING_HTTP_CLIENT, ClosingHttpClientTransform.class);
+        transformTemplate.transform(OKHTTP_HTTP_CLIENT, OkHttpHttpClientTransform.class);
+        if (config.isAsyncEnable()) {
+            transformTemplate.transform(MESSAGE_SERVICE_ASYNC, MessageServiceAsyncTransform.class);
+        }
+        if (config.isStreamEnable()) {
+            transformTemplate.transform(STREAM_RESPONSE_MAP, StreamResponseMapTransform.class);
+        }
+    }
+
+    static void addClientOptionsGetter(InstrumentClass target) throws InstrumentException {
+        if (target.hasField("clientOptions")) {
+            target.addGetter(ClientOptionsGetter.class, "clientOptions");
+        }
+    }
+
+    public static class MessageServiceTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            addClientOptionsGetter(target);
+
+            final InstrumentMethod create = target.getDeclaredMethod("create", CREATE_PARAMS, REQUEST_OPTIONS);
+            if (create != null) {
+                create.addInterceptor(MessageCreateInterceptor.class);
+            }
+            final InstrumentMethod createStreaming = target.getDeclaredMethod("createStreaming", CREATE_PARAMS, REQUEST_OPTIONS);
+            if (createStreaming != null) {
+                createStreaming.addInterceptor(MessageCreateStreamingInterceptor.class);
+            }
+            return target.toBytecode();
+        }
+    }
+
+    public static class MessageServiceAsyncTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            addClientOptionsGetter(target);
+
+            final InstrumentMethod create = target.getDeclaredMethod("create", CREATE_PARAMS, REQUEST_OPTIONS);
+            if (create != null) {
+                create.addInterceptor(MessageCreateAsyncInterceptor.class);
+            }
+            return target.toBytecode();
+        }
+    }
+
+    public static class ClientOptionsTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            if (!target.hasField("originalHttpClient")) {
+                return null;
+            }
+            target.addGetter(OriginalHttpClientGetter.class, "originalHttpClient");
+            return target.toBytecode();
+        }
+    }
+
+    public static class ClosingHttpClientTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            if (!target.hasField("httpClient")) {
+                return null;
+            }
+            target.addGetter(HttpClientDelegateGetter.class, "httpClient");
+            return target.toBytecode();
+        }
+    }
+
+    public static class OkHttpHttpClientTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            if (!target.hasField("backend")) {
+                return null;
+            }
+            target.addGetter(BackendGetter.class, "backend");
+            return target.toBytecode();
+        }
+    }
+
+    public static class StreamResponseMapTransform implements TransformCallback {
+        private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
+
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            if (!target.hasField(STREAM_TRANSFORM_FIELD)) {
+                // Layout changed: streaming falls back to the request event only.
+                logger.info("{} has no {} field. Anthropic stream completion tracking disabled.", className, STREAM_TRANSFORM_FIELD);
+                return null;
+            }
+            target.addField(AnthropicStreamStateAccessor.class);
+            target.addGetter(StreamTransformGetter.class, STREAM_TRANSFORM_FIELD);
+            target.addSetter(StreamTransformSetter.class, STREAM_TRANSFORM_FIELD, true);
+
+            final InstrumentMethod stream = target.getDeclaredMethod("stream");
+            if (stream != null) {
+                stream.addInterceptor(StreamResponseStreamInterceptor.class);
+            }
+            final InstrumentMethod close = target.getDeclaredMethod("close");
+            if (close != null) {
+                close.addInterceptor(StreamResponseCloseInterceptor.class);
+            }
+            return target.toBytecode();
+        }
+    }
+
+    @Override
+    public void setTransformTemplate(MatchableTransformTemplate transformTemplate) {
+        this.transformTemplate = transformTemplate;
+    }
+}
