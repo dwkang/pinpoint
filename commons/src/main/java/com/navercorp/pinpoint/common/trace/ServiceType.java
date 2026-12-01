@@ -165,6 +165,8 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  * <tr><td>2821</td><td>PINOT_EXECUTE_QUERY</td></tr>
  * <tr><td>2820</td><td>OPENAI</td></tr>
  * <tr><td>2821</td><td>OPENAI_INTERNAL</td></tr>
+ * <tr><td>2830</td><td>ANTHROPIC</td></tr>
+ * <tr><td>2831</td><td>ANTHROPIC_INTERNAL</td></tr>
  * </table>
  *
  * <h3>Database Sandbox (2900 ~ 2999)</h3>
