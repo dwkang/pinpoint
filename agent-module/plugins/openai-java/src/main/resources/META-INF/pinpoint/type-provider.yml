@@ -1,5 +1,6 @@
 # The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811). The web server map shows a
 # code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted the call.
+# The gen_ai.* keys (950~956) are shared with the other LLM SDK plugins and defined in commons AnnotationKey.
 # NOTE: 950~962 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
 serviceTypes:
     - code: 2820
@@ -20,32 +21,6 @@ serviceTypes:
           code: 962 # openai.status
 
 annotationKeys:
-    - code: 950
-      name: 'gen_ai.request.model'
-      property:
-          viewInRecordSet: true
-    - code: 951
-      name: 'gen_ai.response.model'
-      property:
-          viewInRecordSet: true
-    - code: 952
-      name: 'gen_ai.usage.input_tokens'
-      property:
-          viewInRecordSet: true
-    - code: 953
-      name: 'gen_ai.usage.output_tokens'
-      property:
-          viewInRecordSet: true
-    - code: 954
-      name: 'gen_ai.response.finish_reasons'
-      property:
-          viewInRecordSet: true
-    - code: 955
-      name: 'gen_ai.request.params'
-      property:
-          viewInRecordSet: true
-    - code: 956
-      name: 'gen_ai.response.id'
     - code: 957
       name: 'openai.usage.cached_tokens'
       property:

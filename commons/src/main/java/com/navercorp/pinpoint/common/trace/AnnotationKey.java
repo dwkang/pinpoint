@@ -134,6 +134,13 @@ import static com.navercorp.pinpoint.common.trace.AnnotationKeyProperty.VIEW_IN_
  * <tr><td>321</td><td>hbase.table.name</td></tr>
  * <tr><td>330</td><td>memory.usage</td></tr>
  * <tr><td>923</td><td>marker.message</td></tr>
+ * <tr><td>950</td><td>gen_ai.request.model</td></tr>
+ * <tr><td>951</td><td>gen_ai.response.model</td></tr>
+ * <tr><td>952</td><td>gen_ai.usage.input_tokens</td></tr>
+ * <tr><td>953</td><td>gen_ai.usage.output_tokens</td></tr>
+ * <tr><td>954</td><td>gen_ai.response.finish_reasons</td></tr>
+ * <tr><td>955</td><td>gen_ai.request.params</td></tr>
+ * <tr><td>956</td><td>gen_ai.response.id</td></tr>
  * <tr><td>9000</td><td>gson.json.length</td></tr>
  * <tr><td>9001</td><td>jackson.json.length</td></tr>
  * <tr><td>9002</td><td>json-lib.json.length</td></tr>
@@ -285,4 +292,18 @@ public interface AnnotationKey {
     // namespace and a time value inside it would read as a token count. Source is the bare
     // ttft_ms key (Claude Code) — OTel semconv defines TTFT only as a metric, not a span attribute.
     AnnotationKey GEN_AI_TTFT = AnnotationKeyFactory.of(411, "gen_ai.ttft", VIEW_IN_RECORD_SET);
+
+    // OpenTelemetry GenAI semantic-convention attributes recorded by the LLM SDK plugins (openai-java, anthropic-java).
+    // Defined once here because a code and a name can be registered only once, while every provider records them.
+    // Provider-specific values stay in each plugin's type-provider.yml (openai.*, anthropic.*).
+    // NOTE: 950~956 are sandbox values (900~999) of the prototype plugins. Replace them with assigned codes before upstreaming.
+    AnnotationKey GEN_AI_REQUEST_MODEL = AnnotationKeyFactory.of(950, "gen_ai.request.model", VIEW_IN_RECORD_SET);
+    AnnotationKey GEN_AI_RESPONSE_MODEL = AnnotationKeyFactory.of(951, "gen_ai.response.model", VIEW_IN_RECORD_SET);
+    // All input tokens, cached ones included (the semconv meaning; Anthropic reports cache reads and writes apart).
+    AnnotationKey GEN_AI_USAGE_INPUT_TOKENS = AnnotationKeyFactory.of(952, "gen_ai.usage.input_tokens", VIEW_IN_RECORD_SET);
+    AnnotationKey GEN_AI_USAGE_OUTPUT_TOKENS = AnnotationKeyFactory.of(953, "gen_ai.usage.output_tokens", VIEW_IN_RECORD_SET);
+    AnnotationKey GEN_AI_RESPONSE_FINISH_REASONS = AnnotationKeyFactory.of(954, "gen_ai.response.finish_reasons", VIEW_IN_RECORD_SET);
+    // Not a semconv attribute: a summary of the request's generation parameters, e.g. "stream=false, max_tokens=1024".
+    AnnotationKey GEN_AI_REQUEST_PARAMS = AnnotationKeyFactory.of(955, "gen_ai.request.params", VIEW_IN_RECORD_SET);
+    AnnotationKey GEN_AI_RESPONSE_ID = AnnotationKeyFactory.of(956, "gen_ai.response.id");
 }
