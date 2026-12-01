@@ -30,15 +30,16 @@ public final class OpenAiConstants {
     /** Completion events recorded later through an AsyncContext (stream end, async future). */
     public static final ServiceType OPENAI_INTERNAL = ServiceTypeProvider.getByName("OPENAI_INTERNAL");
 
-    // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*),
-    // and use an openai.* namespace for provider- or Pinpoint-specific values.
-    public static final AnnotationKey REQUEST_MODEL = AnnotationKeyProvider.getByCode(950);
-    public static final AnnotationKey RESPONSE_MODEL = AnnotationKeyProvider.getByCode(951);
-    public static final AnnotationKey USAGE_INPUT_TOKENS = AnnotationKeyProvider.getByCode(952);
-    public static final AnnotationKey USAGE_OUTPUT_TOKENS = AnnotationKeyProvider.getByCode(953);
-    public static final AnnotationKey RESPONSE_FINISH_REASONS = AnnotationKeyProvider.getByCode(954);
-    public static final AnnotationKey REQUEST_PARAMS = AnnotationKeyProvider.getByCode(955);
-    public static final AnnotationKey RESPONSE_ID = AnnotationKeyProvider.getByCode(956);
+    // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*, shared with the other
+    // LLM SDK plugins and defined in commons AnnotationKey), and use an openai.* namespace for provider- or
+    // Pinpoint-specific values (this plugin's type-provider.yml).
+    public static final AnnotationKey REQUEST_MODEL = AnnotationKey.GEN_AI_REQUEST_MODEL;
+    public static final AnnotationKey RESPONSE_MODEL = AnnotationKey.GEN_AI_RESPONSE_MODEL;
+    public static final AnnotationKey USAGE_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS;
+    public static final AnnotationKey USAGE_OUTPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS;
+    public static final AnnotationKey RESPONSE_FINISH_REASONS = AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS;
+    public static final AnnotationKey REQUEST_PARAMS = AnnotationKey.GEN_AI_REQUEST_PARAMS;
+    public static final AnnotationKey RESPONSE_ID = AnnotationKey.GEN_AI_RESPONSE_ID;
     public static final AnnotationKey USAGE_CACHED_TOKENS = AnnotationKeyProvider.getByCode(957);
     public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(958);
     public static final AnnotationKey STREAM_TTFT_MS = AnnotationKeyProvider.getByCode(959);

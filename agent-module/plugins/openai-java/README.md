@@ -56,7 +56,8 @@ RPC range (9000–9999) as an UNKNOWN node unless an instrumented application ac
 | 2821 | `OPENAI_INTERNAL` | – | stream / async completion event |
 
 Annotation keys (**sandbox 950–962, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
-GenAI semantic conventions where one exists, `openai.*` otherwise.
+GenAI semantic conventions where one exists, `openai.*` otherwise. The `gen_ai.*` keys (950–956) are shared with the
+anthropic-java plugin and defined in commons `AnnotationKey`; the `openai.*` keys are in this plugin's `type-provider.yml`.
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
