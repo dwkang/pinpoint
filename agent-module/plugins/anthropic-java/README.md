@@ -61,35 +61,61 @@ map shows a code from the RPC range (9000–9999) as an UNKNOWN node unless an i
 | 2830 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
 | 2831 | `ANTHROPIC_INTERNAL` | – | stream / async completion event |
 
-Annotation keys (**sandbox 950–956 and 963–969, prototype values; replace before upstreaming**). Names follow the
-OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise. The `gen_ai.*` keys are shared
-with the openai-java plugin and defined in commons `AnnotationKey`; the `anthropic.*` keys are in this plugin's
-`type-provider.yml`.
+Annotation keys (**sandbox 940–956, 965 and 968, prototype values; replace before upstreaming**). Names follow the
+OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise. The `gen_ai.*` keys and
+`error.type` are shared with the openai-java plugin and defined in commons `AnnotationKey`; the `anthropic.*` keys are
+in this plugin's `type-provider.yml`. "call" marks what the request event records when it completes the call (see
+below).
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
-| 950 | `gen_ai.request.model` | ✓ | |
-| 951 | `gen_ai.response.model` | sync | ✓ |
-| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream: output tokens once `message_delta` arrived) |
-| 954 | `gen_ai.response.finish_reasons` (the `stop_reason`) | sync | ✓ |
+| 950 | `gen_ai.request.model` | ✓ | ✓ |
 | 955 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, top_k (2.x), max_tokens, thinking, tools(count)` | |
-| 956 | `gen_ai.response.id` | sync | ✓ |
-| 963 | `anthropic.usage.cache_read_input_tokens` | sync | ✓ |
-| 964 | `anthropic.usage.cache_creation_input_tokens` | sync | ✓ |
-| 965 | `anthropic.response.tool_use` (count of `tool_use` blocks) | sync | ✓ |
-| 966 | `anthropic.stream.ttft_ms` (to the first `content_block_delta`) | | stream |
-| 967 | `anthropic.duration_ms` (from request start) | | ✓ |
+| 940 | `gen_ai.provider.name` (`anthropic`) | call | ✓ |
+| 941 | `gen_ai.operation.name` (`chat`) | call | ✓ |
+| 942 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
+| 947 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
+| 948 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
 | 968 | `anthropic.stream.events` | | stream |
-| 969 | `anthropic.status` (`completed` / `closed` / `error`) | | ✓ |
+| 945 | `gen_ai.response.time_to_first_chunk` (seconds, to the first `content_block_delta`) | | stream |
+| 946 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
+| 951 | `gen_ai.response.model` | sync | ✓ |
+| 956 | `gen_ai.response.id` | sync | ✓ |
+| 954 | `gen_ai.response.finish_reasons` (the `stop_reason`) | sync | ✓ |
+| 965 | `anthropic.response.tool_use` (count of `tool_use` blocks) | sync | ✓ |
+| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream: output tokens once `message_delta` arrived) |
+| 943 | `gen_ai.usage.cache_read.input_tokens` (`cache_read_input_tokens`) | sync | ✓ |
+| 944 | `gen_ai.usage.cache_write.input_tokens` (`cache_creation_input_tokens`) | sync | ✓ |
+
+963 (`anthropic.usage.cache_read_input_tokens`), 964 (`anthropic.usage.cache_creation_input_tokens`), 966
+(`anthropic.stream.ttft_ms`), 967 (`anthropic.duration_ms`) and 969 (`anthropic.status`) were replaced by the shared
+keys 943, 944, 945, 946 and 947: do not reuse them.
 
 `gen_ai.usage.input_tokens` is every input token, as the semantic conventions define it and as the openai-java plugin
 (`prompt_tokens`) and the SDK's own OpenTelemetry spans report it: the API's `input_tokens` plus
-`cache_read_input_tokens` and `cache_creation_input_tokens`, which are also recorded on their own. In a stream, the
-input and cache counts come from `message_start`, superseded by the cumulative ones of `message_delta` when the API
-sends them there.
+`cache_read_input_tokens` and `cache_creation_input_tokens`, which are also recorded on their own (943, 944). In a
+stream, the input and cache counts come from `message_start`, superseded by the cumulative ones of `message_delta` when
+the API sends them there.
 
 `thinking` in `gen_ai.request.params` is `enabled(budget_tokens=N)`, `disabled`, or the name of a type added in 3.x
 (`adaptive`, `between_tools`), taken from the union's `toString()` because the plugin is compiled against 2.2.0.
+
+### The call
+
+Each call is recorded once, on the span event that completes it, so that it reads from that one event:
+`gen_ai.provider.name` (recorded once per call, it marks that event), `gen_ai.operation.name`, the request model,
+`gen_ai.request.stream`, `gen_ai.status`, `error.type` when the call failed, the response and its usage.
+
+| Call | Recorded on |
+|---|---|
+| synchronous `create` | the request event (`ANTHROPIC`), in `after()` |
+| `createStreaming` | the `ANTHROPIC_INTERNAL` event recorded when the stream ends, with the endpoint and request model of the request event |
+| async `create` | the `ANTHROPIC_INTERNAL` event recorded when the future completes, likewise |
+| a call that throws, or a stream that is not observed (`profiler.anthropic.stream.enable=false`, or wrapped by the SDK's own OpenTelemetry tracing) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
+
+A completion event starts when the call ends: the call started `gen_ai.client.operation.duration` before it. A
+collector `TraceService` can read each call from these annotations, e.g. for statistics, without parsing
+provider-specific keys or joining the request event.
 
 Prompt and completion **content is not captured**.
 
@@ -142,12 +168,12 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
 ## Known limitations
 
 * Calling the **raw-response API** (`withRawResponse().create(...)`) directly is not traced.
-* Completion events are recorded at the moment of completion. The stream/async duration is in `anthropic.duration_ms`,
-  not in the event's own elapsed time.
+* Completion events are recorded at the moment of completion. The stream/async duration is in
+  `gen_ai.client.operation.duration`, not in the event's own elapsed time.
 * I/O failures and SSE `error` events mid-stream are not recorded as `status=error`. The stream is recorded as
   `closed`, without the exception, when the caller closes the `StreamResponse`, and not at all if it is never closed
   (closing only the `java.util.stream.Stream` returned by `stream()` does not count).
-* `anthropic.stream.ttft_ms` is taken when the caller's stream pipeline receives the first `content_block_delta`, so it
+* `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first `content_block_delta`, so it
   includes any delay before the caller starts consuming.
 * With the SDK's own OpenTelemetry tracing turned on (3.x, `OpenTelemetryOptions` with a tracer provider), the SDK wraps
   the stream in its own class: only the request event is recorded for streams.

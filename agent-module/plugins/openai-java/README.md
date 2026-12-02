@@ -55,24 +55,49 @@ RPC range (9000–9999) as an UNKNOWN node unless an instrumented application ac
 | 2820 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
 | 2821 | `OPENAI_INTERNAL` | – | stream / async completion event |
 
-Annotation keys (**sandbox 950–962, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
-GenAI semantic conventions where one exists, `openai.*` otherwise. The `gen_ai.*` keys (950–956) are shared with the
-anthropic-java plugin and defined in commons `AnnotationKey`; the `openai.*` keys are in this plugin's `type-provider.yml`.
+Annotation keys (**sandbox 940–961, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
+GenAI semantic conventions where one exists, `openai.*` otherwise. The `gen_ai.*` keys and `error.type` are shared with
+the anthropic-java plugin and defined in commons `AnnotationKey`; the `openai.*` keys are in this plugin's
+`type-provider.yml`. "call" marks what the request event records when it completes the call (see below).
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
-| 950 | `gen_ai.request.model` | ✓ | |
-| 951 | `gen_ai.response.model` | sync | ✓ |
-| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream only with `include_usage`) |
-| 954 | `gen_ai.response.finish_reasons` | sync | ✓ |
+| 950 | `gen_ai.request.model` | ✓ | ✓ |
 | 955 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, max_(completion_)tokens, n, tools(count), include_usage` | |
-| 956 | `gen_ai.response.id` | sync | ✓ |
-| 957 | `openai.usage.cached_tokens` | sync | ✓ |
-| 958 | `openai.response.tool_calls` (count) | sync | |
-| 959 | `openai.stream.ttft_ms` | | stream |
-| 960 | `openai.duration_ms` (from request start) | | ✓ |
+| 940 | `gen_ai.provider.name` (`openai`) | call | ✓ |
+| 941 | `gen_ai.operation.name` (`chat`) | call | ✓ |
+| 942 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
+| 947 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
+| 948 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
 | 961 | `openai.stream.chunks` | | stream |
-| 962 | `openai.status` (`completed` / `closed` / `error`) | | ✓ |
+| 945 | `gen_ai.response.time_to_first_chunk` (seconds) | | stream |
+| 946 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
+| 951 | `gen_ai.response.model` | sync | ✓ |
+| 956 | `gen_ai.response.id` | sync | ✓ |
+| 954 | `gen_ai.response.finish_reasons` | sync | ✓ |
+| 958 | `openai.response.tool_calls` (count) | sync | async |
+| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream only with `include_usage`) |
+| 943 | `gen_ai.usage.cache_read.input_tokens` (`prompt_tokens_details.cached_tokens`) | sync | ✓ |
+
+957 (`openai.usage.cached_tokens`), 959 (`openai.stream.ttft_ms`), 960 (`openai.duration_ms`) and 962 (`openai.status`)
+were replaced by the shared keys 943, 945, 946 and 947: do not reuse them.
+
+### The call
+
+Each call is recorded once, on the span event that completes it, so that it reads from that one event:
+`gen_ai.provider.name` (recorded once per call, it marks that event), `gen_ai.operation.name`, the request model,
+`gen_ai.request.stream`, `gen_ai.status`, `error.type` when the call failed, the response and its usage.
+
+| Call | Recorded on |
+|---|---|
+| synchronous `create` | the request event (`OPENAI`), in `after()` |
+| `createStreaming` | the `OPENAI_INTERNAL` event recorded when the stream ends, with the endpoint and request model of the request event |
+| async `create` | the `OPENAI_INTERNAL` event recorded when the future completes, likewise |
+| a call that throws, or a stream that is not observed (`profiler.openai.stream.enable=false`) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
+
+A completion event starts when the call ends: the call started `gen_ai.client.operation.duration` before it. A
+collector `TraceService` can read each call from these annotations, e.g. for statistics, without parsing
+provider-specific keys or joining the request event.
 
 Prompt and completion **content is not captured**.
 
@@ -105,13 +130,13 @@ agent built in `agent-module/agent/target`.
 
 | Scenario | Result |
 |---|---|
-| sync `create` | model, params, response model, finish reason, tool calls, input/output/cached tokens |
-| sync error (HTTP 429) | exception recorded on the OPENAI event |
+| sync `create` | model, params, the call (provider, operation, `status=completed`), response model, finish reason, tool calls, input/output/cache read tokens |
+| sync error (HTTP 429) | `status=error`, `error.type` and the exception on the OPENAI event |
 | stream, `include_usage`, `count()` **without close** | completed on the usage chunk, tokens recorded |
 | stream, no `include_usage`, try-with-resources | completed on `finish_reason`; later `close()` is a no-op |
 | stream, caller stops after 2 chunks | `status=closed`, `chunks=2` |
 | stream with `responseValidation=true`, Azure resource URL | two nested `StreamResponseKt$map$1`, the outer one observed; Azure deployment path used; destination `my-resource.openai.azure.com:8443` |
-| async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id |
+| async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id, with the endpoint and request model |
 | SSE `error` event mid-stream | `status=closed`, `chunks=2`, no exception (known limitation) |
 
 `javap` on openai-java-core 3.0.0, 3.7.1, 4.0.0 and 4.114.0 confirmed that `StreamResponseKt$map$1` has
@@ -122,13 +147,13 @@ calls resolves with the same descriptor.
 ## Known limitations
 
 * Calling the **raw-response API** (`withRawResponse().create(...)`) directly is not traced.
-* Completion events are recorded at the moment of completion. The stream/async duration is in `openai.duration_ms`,
-  not in the event's own elapsed time.
+* Completion events are recorded at the moment of completion. The stream/async duration is in
+  `gen_ai.client.operation.duration`, not in the event's own elapsed time.
 * I/O failures and SSE `error` events mid-stream are not recorded as `status=error`. The stream is recorded as
   `closed`, without the exception, when the caller closes the `StreamResponse`, and not at all if it is never closed
   (closing only the `java.util.stream.Stream` returned by `stream()` does not count).
-* `openai.stream.ttft_ms` is taken when the caller's stream pipeline receives the first chunk, so it includes any delay
-  before the caller starts consuming.
+* `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first chunk, so it
+  includes any delay before the caller starts consuming.
 * The okhttp plugin still records its own `OK_HTTP_CLIENT` child event. It also propagates Pinpoint headers to the external
   host, which duplicates the destination in the server map and sends trace headers to a third party.
 * Not covered yet: Responses API, Embeddings, async streaming (`AsyncStreamResponse`), opt-in content capture.

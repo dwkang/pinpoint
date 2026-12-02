@@ -50,25 +50,42 @@ final class OpenAiAttributes {
     }
 
     static void recordDestination(SpanEventRecorder recorder, Object target) {
-        if (!(target instanceof ClientOptionsGetter)) {
+        final URI uri = baseUri(target);
+        if (uri == null) {
             return;
+        }
+        recorder.recordEndPoint(endPoint(uri));
+        recorder.recordDestinationId(uri.getHost());
+    }
+
+    /**
+     * @return {@code host} or {@code host:port} of the client's base URL, null when unknown
+     */
+    static String serverAddress(Object target) {
+        final URI uri = baseUri(target);
+        return uri == null ? null : endPoint(uri);
+    }
+
+    private static URI baseUri(Object target) {
+        if (!(target instanceof ClientOptionsGetter)) {
+            return null;
         }
         try {
             final ClientOptions options = ((ClientOptionsGetter) target)._$PINPOINT$_getClientOptions();
             if (options == null) {
-                return;
+                return null;
             }
             final URI uri = URI.create(options.baseUrl());
-            final String host = uri.getHost();
-            if (host == null) {
-                return;
-            }
-            final int port = uri.getPort();
-            recorder.recordEndPoint(port > 0 ? host + ":" + port : host);
-            recorder.recordDestinationId(host);
+            return uri.getHost() == null ? null : uri;
         } catch (Throwable th) {
-            debug("recordDestination", th);
+            debug("baseUrl", th);
+            return null;
         }
+    }
+
+    private static String endPoint(URI uri) {
+        final int port = uri.getPort();
+        return port > 0 ? uri.getHost() + ":" + port : uri.getHost();
     }
 
     static void recordRequest(SpanEventRecorder recorder, Object paramsObject, boolean stream) {
@@ -84,6 +101,13 @@ final class OpenAiAttributes {
         if (requestParams != null) {
             recorder.recordAttribute(OpenAiConstants.REQUEST_PARAMS, requestParams);
         }
+    }
+
+    static String requestModel(Object paramsObject) {
+        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+            return null;
+        }
+        return requestModel((ChatCompletionCreateParams) paramsObject);
     }
 
     private static String requestModel(ChatCompletionCreateParams params) {
@@ -214,6 +238,9 @@ final class OpenAiAttributes {
         }
     }
 
+    /**
+     * prompt_tokens counts the cached tokens too, as gen_ai.usage.input_tokens does; OpenAI charges no cache writes.
+     */
     static void recordUsage(SpanEventRecorder recorder, CompletionUsage usage) {
         if (usage == null) {
             return;
@@ -229,11 +256,36 @@ final class OpenAiAttributes {
             if (details.isPresent()) {
                 final Optional<Long> cached = details.get().cachedTokens();
                 if (cached.isPresent() && cached.get() > 0) {
-                    recorder.recordAttribute(OpenAiConstants.USAGE_CACHED_TOKENS, cached.get().longValue());
+                    recorder.recordAttribute(OpenAiConstants.USAGE_CACHE_READ_INPUT_TOKENS, cached.get().longValue());
                 }
             }
         } catch (Throwable th) {
             debug("usage.cached", th);
+        }
+    }
+
+    /**
+     * Records what the call is and how it ended, on the span event that completes it. gen_ai.provider.name is recorded
+     * once per call and marks that event; the response and its usage follow.
+     *
+     * @param requestModel null on the request event, which records it before the call
+     * @param status       {@link OpenAiConstants#STATUS_COMPLETED} and the like, null when the end is not observed
+     * @param error        the exception that failed the call, or null
+     */
+    static void recordCall(SpanEventRecorder recorder, String requestModel, boolean stream, String status, Throwable error) {
+        recorder.recordAttribute(OpenAiConstants.PROVIDER_NAME, OpenAiConstants.GEN_AI_PROVIDER);
+        recorder.recordAttribute(OpenAiConstants.OPERATION_NAME, OpenAiConstants.GEN_AI_OPERATION_CHAT);
+        if (requestModel != null) {
+            recorder.recordAttribute(OpenAiConstants.REQUEST_MODEL, requestModel);
+        }
+        if (stream) {
+            recorder.recordAttribute(OpenAiConstants.REQUEST_STREAM, true);
+        }
+        if (status != null) {
+            recorder.recordAttribute(OpenAiConstants.STATUS, status);
+        }
+        if (error != null) {
+            recorder.recordAttribute(OpenAiConstants.ERROR_TYPE, error.getClass().getName());
         }
     }
 
@@ -271,6 +323,13 @@ final class OpenAiAttributes {
 
     static long toMillis(long nanos) {
         return Math.max(0L, nanos / 1_000_000L);
+    }
+
+    /**
+     * Seconds, as the gen_ai.* durations are, to the millisecond.
+     */
+    static double toSeconds(long nanos) {
+        return toMillis(nanos) / 1000d;
     }
 
     private static void debug(String what, Throwable th) {

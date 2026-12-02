@@ -57,15 +57,19 @@ public class ChatCompletionCreateStreamingInterceptor extends SpanEventSimpleAro
         final Object startFrame = recorder.detachFrameObject();
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
+            OpenAiRecording.recordCall(recorder, true, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         if (!streamEnable || !(result instanceof OpenAiStreamStateAccessor)) {
+            // The stream is not observed: the call is recorded here, without its usage.
+            OpenAiRecording.recordCall(recorder, true, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
-        final OpenAiStreamState state = OpenAiRecording.newStreamState(asyncContext, startNanos, args, markError);
+        final OpenAiStreamState state = OpenAiRecording.newStreamState(asyncContext, startNanos, args, markError,
+                OpenAiRecording.newCall(target, args, true));
         ((OpenAiStreamStateAccessor) result)._$PINPOINT$_setOpenAiStreamState(state);
     }
 }

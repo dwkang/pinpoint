@@ -1,7 +1,11 @@
 # The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811). The web server map shows a
 # code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted the call.
-# The gen_ai.* keys (950~956) are shared with the other LLM SDK plugins and defined in commons AnnotationKey.
-# NOTE: 950~962 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
+# The gen_ai.* keys (940~956) and error.type (948) are shared with the other LLM SDK plugins and defined in commons
+# AnnotationKey.
+# NOTE: 940~961 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
+# 957 openai.usage.cached_tokens, 959 openai.stream.ttft_ms, 960 openai.duration_ms and 962 openai.status were
+# replaced by gen_ai.usage.cache_read.input_tokens, gen_ai.response.time_to_first_chunk,
+# gen_ai.client.operation.duration and gen_ai.status: do not reuse them.
 serviceTypes:
     - code: 2820
       name: 'OPENAI'
@@ -18,30 +22,14 @@ serviceTypes:
       desc: 'OPENAI'
       matcher:
           type: 'exact'
-          code: 962 # openai.status
+          code: 947 # gen_ai.status
 
 annotationKeys:
-    - code: 957
-      name: 'openai.usage.cached_tokens'
-      property:
-          viewInRecordSet: true
     - code: 958
       name: 'openai.response.tool_calls'
       property:
           viewInRecordSet: true
-    - code: 959
-      name: 'openai.stream.ttft_ms'
-      property:
-          viewInRecordSet: true
-    - code: 960
-      name: 'openai.duration_ms'
-      property:
-          viewInRecordSet: true
     - code: 961
       name: 'openai.stream.chunks'
-      property:
-          viewInRecordSet: true
-    - code: 962
-      name: 'openai.status'
       property:
           viewInRecordSet: true

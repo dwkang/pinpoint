@@ -48,6 +48,8 @@ public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
     private final AsyncContext asyncContext;
     private final long startNanos;
     private final boolean markError;
+    /** The request half, recorded with the rest of the call when the stream completes. */
+    private final AnthropicCall call;
     private final AtomicBoolean completed = new AtomicBoolean(false);
 
     // Events are consumed by one thread at a time; close() may come from another, hence volatile.
@@ -69,10 +71,11 @@ public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
     private volatile Throwable error;
     private volatile long endNanos;
 
-    public AnthropicStreamState(AsyncContext asyncContext, long startNanos, boolean markError) {
+    public AnthropicStreamState(AsyncContext asyncContext, long startNanos, boolean markError, AnthropicCall call) {
         this.asyncContext = asyncContext;
         this.startNanos = startNanos;
         this.markError = markError;
+        this.call = call;
     }
 
     public static AnthropicStreamState of(Object target) {
@@ -198,12 +201,12 @@ public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC_INTERNAL);
         recorder.recordApi(AnthropicCompletionMethodDescriptor.STREAM);
-        recorder.recordAttribute(AnthropicConstants.STATUS, status);
+        call.record(recorder, status, error);
         recorder.recordAttribute(AnthropicConstants.STREAM_EVENTS, events);
         if (firstTokenNanos != 0L) {
-            recorder.recordAttribute(AnthropicConstants.STREAM_TTFT_MS, AnthropicAttributes.toMillis(firstTokenNanos - startNanos));
+            recorder.recordAttribute(AnthropicConstants.RESPONSE_TIME_TO_FIRST_CHUNK, AnthropicAttributes.toSeconds(firstTokenNanos - startNanos));
         }
-        recorder.recordAttribute(AnthropicConstants.DURATION_MS, AnthropicAttributes.toMillis(endNanos - startNanos));
+        recorder.recordAttribute(AnthropicConstants.OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
         if (responseModel != null) {
             recorder.recordAttribute(AnthropicConstants.RESPONSE_MODEL, responseModel);
         }
