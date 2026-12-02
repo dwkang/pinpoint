@@ -43,9 +43,11 @@ public class ChatCompletionCreateInterceptor extends SpanEventSimpleAroundInterc
     protected void doInAfterTrace(SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
+            OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
+        OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_COMPLETED, null);
         OpenAiRecording.recordResponse(recorder, result);
     }
 }

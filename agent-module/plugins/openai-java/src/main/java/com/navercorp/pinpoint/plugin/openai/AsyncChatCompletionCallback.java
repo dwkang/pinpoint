@@ -27,15 +27,18 @@ public final class AsyncChatCompletionCallback implements BiConsumer<Object, Thr
     private final AsyncContext asyncContext;
     private final long startNanos;
     private final boolean markError;
+    /** The request half, recorded with the rest of the call when the future completes. */
+    private final OpenAiCall call;
 
     private volatile Object result;
     private volatile Throwable error;
     private volatile long endNanos;
 
-    public AsyncChatCompletionCallback(AsyncContext asyncContext, long startNanos, boolean markError) {
+    public AsyncChatCompletionCallback(AsyncContext asyncContext, long startNanos, boolean markError, OpenAiCall call) {
         this.asyncContext = asyncContext;
         this.startNanos = startNanos;
         this.markError = markError;
+        this.call = call;
     }
 
     @Override
@@ -50,8 +53,8 @@ public final class AsyncChatCompletionCallback implements BiConsumer<Object, Thr
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
         recorder.recordApi(OpenAiCompletionMethodDescriptor.ASYNC);
-        recorder.recordAttribute(OpenAiConstants.STATUS, error == null ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_ERROR);
-        recorder.recordAttribute(OpenAiConstants.DURATION_MS, OpenAiAttributes.toMillis(endNanos - startNanos));
+        call.record(recorder, error == null ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_ERROR, error);
+        recorder.recordAttribute(OpenAiConstants.OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
         if (error != null) {
             recorder.recordException(markError, error);
         } else {

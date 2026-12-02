@@ -27,15 +27,18 @@ public final class AsyncMessageCallback implements BiConsumer<Object, Throwable>
     private final AsyncContext asyncContext;
     private final long startNanos;
     private final boolean markError;
+    /** The request half, recorded with the rest of the call when the future completes. */
+    private final AnthropicCall call;
 
     private volatile Object result;
     private volatile Throwable error;
     private volatile long endNanos;
 
-    public AsyncMessageCallback(AsyncContext asyncContext, long startNanos, boolean markError) {
+    public AsyncMessageCallback(AsyncContext asyncContext, long startNanos, boolean markError, AnthropicCall call) {
         this.asyncContext = asyncContext;
         this.startNanos = startNanos;
         this.markError = markError;
+        this.call = call;
     }
 
     @Override
@@ -50,8 +53,8 @@ public final class AsyncMessageCallback implements BiConsumer<Object, Throwable>
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC_INTERNAL);
         recorder.recordApi(AnthropicCompletionMethodDescriptor.ASYNC);
-        recorder.recordAttribute(AnthropicConstants.STATUS, error == null ? AnthropicConstants.STATUS_COMPLETED : AnthropicConstants.STATUS_ERROR);
-        recorder.recordAttribute(AnthropicConstants.DURATION_MS, AnthropicAttributes.toMillis(endNanos - startNanos));
+        call.record(recorder, error == null ? AnthropicConstants.STATUS_COMPLETED : AnthropicConstants.STATUS_ERROR, error);
+        recorder.recordAttribute(AnthropicConstants.OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
         if (error != null) {
             recorder.recordException(markError, error);
         } else {

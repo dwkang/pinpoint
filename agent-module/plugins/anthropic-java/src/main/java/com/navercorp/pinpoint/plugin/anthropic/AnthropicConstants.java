@@ -33,23 +33,34 @@ public final class AnthropicConstants {
     // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*, shared with the other
     // LLM SDK plugins and defined in commons AnnotationKey), and use an anthropic.* namespace for provider- or
     // Pinpoint-specific values (this plugin's type-provider.yml).
+    public static final AnnotationKey PROVIDER_NAME = AnnotationKey.GEN_AI_PROVIDER_NAME;
+    public static final AnnotationKey OPERATION_NAME = AnnotationKey.GEN_AI_OPERATION_NAME;
     public static final AnnotationKey REQUEST_MODEL = AnnotationKey.GEN_AI_REQUEST_MODEL;
+    public static final AnnotationKey REQUEST_STREAM = AnnotationKey.GEN_AI_REQUEST_STREAM;
     public static final AnnotationKey RESPONSE_MODEL = AnnotationKey.GEN_AI_RESPONSE_MODEL;
     /** input_tokens + cache_read_input_tokens + cache_creation_input_tokens: every input token, as the semconv defines it. */
     public static final AnnotationKey USAGE_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS;
     public static final AnnotationKey USAGE_OUTPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS;
+    /** cache_read_input_tokens */
+    public static final AnnotationKey USAGE_CACHE_READ_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS;
+    /** cache_creation_input_tokens */
+    public static final AnnotationKey USAGE_CACHE_WRITE_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS;
     /** The stop_reason of the message. */
     public static final AnnotationKey RESPONSE_FINISH_REASONS = AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS;
     public static final AnnotationKey REQUEST_PARAMS = AnnotationKey.GEN_AI_REQUEST_PARAMS;
     public static final AnnotationKey RESPONSE_ID = AnnotationKey.GEN_AI_RESPONSE_ID;
-    public static final AnnotationKey USAGE_CACHE_READ_INPUT_TOKENS = AnnotationKeyProvider.getByCode(963);
-    public static final AnnotationKey USAGE_CACHE_CREATION_INPUT_TOKENS = AnnotationKeyProvider.getByCode(964);
+    /** To the first content_block_delta. */
+    public static final AnnotationKey RESPONSE_TIME_TO_FIRST_CHUNK = AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK;
+    public static final AnnotationKey OPERATION_DURATION = AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION;
+    public static final AnnotationKey STATUS = AnnotationKey.GEN_AI_STATUS;
+    public static final AnnotationKey ERROR_TYPE = AnnotationKey.ERROR_TYPE;
     /** Number of tool_use content blocks: tool calls the application is asked to run. */
     public static final AnnotationKey RESPONSE_TOOL_USE = AnnotationKeyProvider.getByCode(965);
-    public static final AnnotationKey STREAM_TTFT_MS = AnnotationKeyProvider.getByCode(966);
-    public static final AnnotationKey DURATION_MS = AnnotationKeyProvider.getByCode(967);
     public static final AnnotationKey STREAM_EVENTS = AnnotationKeyProvider.getByCode(968);
-    public static final AnnotationKey STATUS = AnnotationKeyProvider.getByCode(969);
+
+    /** gen_ai.provider.name and gen_ai.operation.name of every call. */
+    public static final String GEN_AI_PROVIDER = "anthropic";
+    public static final String GEN_AI_OPERATION_CHAT = "chat";
 
     public static final String STATUS_COMPLETED = "completed";
     /** The caller closed the stream before the message ended. */

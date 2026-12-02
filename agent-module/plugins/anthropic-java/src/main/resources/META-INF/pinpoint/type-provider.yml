@@ -1,8 +1,13 @@
 # The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811) and OPENAI (2820/2821). The web
 # server map shows a code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted
 # the call.
-# The gen_ai.* keys (950~956) are shared with the other LLM SDK plugins and defined in commons AnnotationKey.
-# NOTE: 963~969 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
+# The gen_ai.* keys (940~956) and error.type (948) are shared with the other LLM SDK plugins and defined in commons
+# AnnotationKey.
+# NOTE: 965 and 968 (AnnotationKey sandbox 900~999) are prototype values. Replace them with assigned codes before upstreaming.
+# 963 anthropic.usage.cache_read_input_tokens, 964 anthropic.usage.cache_creation_input_tokens, 966
+# anthropic.stream.ttft_ms, 967 anthropic.duration_ms and 969 anthropic.status were replaced by
+# gen_ai.usage.cache_read.input_tokens, gen_ai.usage.cache_write.input_tokens, gen_ai.response.time_to_first_chunk,
+# gen_ai.client.operation.duration and gen_ai.status: do not reuse them.
 serviceTypes:
     - code: 2830
       name: 'ANTHROPIC'
@@ -19,34 +24,14 @@ serviceTypes:
       desc: 'ANTHROPIC'
       matcher:
           type: 'exact'
-          code: 969 # anthropic.status
+          code: 947 # gen_ai.status
 
 annotationKeys:
-    - code: 963
-      name: 'anthropic.usage.cache_read_input_tokens'
-      property:
-          viewInRecordSet: true
-    - code: 964
-      name: 'anthropic.usage.cache_creation_input_tokens'
-      property:
-          viewInRecordSet: true
     - code: 965
       name: 'anthropic.response.tool_use'
       property:
           viewInRecordSet: true
-    - code: 966
-      name: 'anthropic.stream.ttft_ms'
-      property:
-          viewInRecordSet: true
-    - code: 967
-      name: 'anthropic.duration_ms'
-      property:
-          viewInRecordSet: true
     - code: 968
       name: 'anthropic.stream.events'
-      property:
-          viewInRecordSet: true
-    - code: 969
-      name: 'anthropic.status'
       property:
           viewInRecordSet: true

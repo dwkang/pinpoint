@@ -48,6 +48,8 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
     private final boolean includeUsage;
     private final int expectedChoices;
     private final boolean markError;
+    /** The request half, recorded with the rest of the call when the stream completes. */
+    private final OpenAiCall call;
     private final AtomicBoolean completed = new AtomicBoolean(false);
 
     // Chunks are consumed by one thread at a time; close() may come from another, hence volatile.
@@ -63,12 +65,14 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
     private volatile Throwable error;
     private volatile long endNanos;
 
-    public OpenAiStreamState(AsyncContext asyncContext, long startNanos, boolean includeUsage, int expectedChoices, boolean markError) {
+    public OpenAiStreamState(AsyncContext asyncContext, long startNanos, boolean includeUsage, int expectedChoices, boolean markError,
+                             OpenAiCall call) {
         this.asyncContext = asyncContext;
         this.startNanos = startNanos;
         this.includeUsage = includeUsage;
         this.expectedChoices = expectedChoices;
         this.markError = markError;
+        this.call = call;
     }
 
     public static OpenAiStreamState of(Object target) {
@@ -162,12 +166,12 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
         recorder.recordApi(OpenAiCompletionMethodDescriptor.STREAM);
-        recorder.recordAttribute(OpenAiConstants.STATUS, status);
+        call.record(recorder, status, error);
         recorder.recordAttribute(OpenAiConstants.STREAM_CHUNKS, chunks);
         if (firstChunkNanos != 0L) {
-            recorder.recordAttribute(OpenAiConstants.STREAM_TTFT_MS, OpenAiAttributes.toMillis(firstChunkNanos - startNanos));
+            recorder.recordAttribute(OpenAiConstants.RESPONSE_TIME_TO_FIRST_CHUNK, OpenAiAttributes.toSeconds(firstChunkNanos - startNanos));
         }
-        recorder.recordAttribute(OpenAiConstants.DURATION_MS, OpenAiAttributes.toMillis(endNanos - startNanos));
+        recorder.recordAttribute(OpenAiConstants.OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
         if (responseModel != null) {
             recorder.recordAttribute(OpenAiConstants.RESPONSE_MODEL, responseModel);
         }

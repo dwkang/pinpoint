@@ -19,6 +19,11 @@ package com.navercorp.pinpoint.plugin.openai;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 
+/**
+ * What the interceptors record. A call is recorded on the span event that completes it, which carries
+ * gen_ai.provider.name: the request event of a synchronous call, of a call that throws or of a stream that is not
+ * observed, else the OPENAI_INTERNAL event recorded when the stream or the async future ends.
+ */
 public final class OpenAiRecording {
     private OpenAiRecording() {
     }
@@ -32,9 +37,29 @@ public final class OpenAiRecording {
         OpenAiAttributes.recordResponse(recorder, result);
     }
 
-    public static OpenAiStreamState newStreamState(AsyncContext asyncContext, long startNanos, Object[] args, boolean markError) {
+    /**
+     * Records the call on its request event, when that event completes it. The request model is already there.
+     *
+     * @param status {@link OpenAiConstants#STATUS_COMPLETED} or {@link OpenAiConstants#STATUS_ERROR}; null when the
+     *               end of the call is not observed (a stream that is not tracked)
+     * @param error  the exception that failed the call, or null
+     */
+    public static void recordCall(SpanEventRecorder recorder, boolean stream, String status, Throwable error) {
+        OpenAiAttributes.recordCall(recorder, null, stream, status, error);
+    }
+
+    /**
+     * The request half of a call that the completion event records: see {@link OpenAiCall}.
+     */
+    public static OpenAiCall newCall(Object target, Object[] args, boolean stream) {
+        return new OpenAiCall(OpenAiAttributes.requestModel(OpenAiAttributes.firstArg(args)),
+                OpenAiAttributes.serverAddress(target), stream);
+    }
+
+    public static OpenAiStreamState newStreamState(AsyncContext asyncContext, long startNanos, Object[] args, boolean markError,
+                                                   OpenAiCall call) {
         final Object params = OpenAiAttributes.firstArg(args);
         return new OpenAiStreamState(asyncContext, startNanos,
-                OpenAiAttributes.includeUsage(params), OpenAiAttributes.expectedChoices(params), markError);
+                OpenAiAttributes.includeUsage(params), OpenAiAttributes.expectedChoices(params), markError, call);
     }
 }

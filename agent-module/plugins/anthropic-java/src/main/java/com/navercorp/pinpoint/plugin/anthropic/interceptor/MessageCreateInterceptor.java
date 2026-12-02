@@ -43,9 +43,11 @@ public class MessageCreateInterceptor extends SpanEventSimpleAroundInterceptorFo
     protected void doInAfterTrace(SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
+            AnthropicRecording.recordCall(recorder, false, AnthropicConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
+        AnthropicRecording.recordCall(recorder, false, AnthropicConstants.STATUS_COMPLETED, null);
         AnthropicRecording.recordResponse(recorder, result);
     }
 }

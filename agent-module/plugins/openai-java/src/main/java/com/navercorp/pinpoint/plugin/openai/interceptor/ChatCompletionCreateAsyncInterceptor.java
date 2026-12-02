@@ -22,6 +22,7 @@ import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.plugin.openai.AsyncChatCompletionCallback;
+import com.navercorp.pinpoint.plugin.openai.OpenAiCall;
 import com.navercorp.pinpoint.plugin.openai.OpenAiCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
@@ -57,14 +58,18 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
         final Object startFrame = recorder.detachFrameObject();
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
+            OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         if (!(result instanceof CompletableFuture)) {
+            // The end of the call is not observed: it is recorded here, without its response.
+            OpenAiRecording.recordCall(recorder, false, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
-        ((CompletableFuture<Object>) result).whenComplete(new AsyncChatCompletionCallback(asyncContext, startNanos, markError));
+        final OpenAiCall call = OpenAiRecording.newCall(target, args, false);
+        ((CompletableFuture<Object>) result).whenComplete(new AsyncChatCompletionCallback(asyncContext, startNanos, markError, call));
     }
 }

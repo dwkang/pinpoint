@@ -18,6 +18,11 @@ package com.navercorp.pinpoint.plugin.anthropic;
 
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 
+/**
+ * What the interceptors record. A call is recorded on the span event that completes it, which carries
+ * gen_ai.provider.name: the request event of a synchronous call, of a call that throws or of a stream that is not
+ * observed, else the ANTHROPIC_INTERNAL event recorded when the stream or the async future ends.
+ */
 public final class AnthropicRecording {
     private AnthropicRecording() {
     }
@@ -29,5 +34,24 @@ public final class AnthropicRecording {
 
     public static void recordResponse(SpanEventRecorder recorder, Object result) {
         AnthropicAttributes.recordResponse(recorder, result);
+    }
+
+    /**
+     * Records the call on its request event, when that event completes it. The request model is already there.
+     *
+     * @param status {@link AnthropicConstants#STATUS_COMPLETED} or {@link AnthropicConstants#STATUS_ERROR}; null when
+     *               the end of the call is not observed (a stream that is not tracked)
+     * @param error  the exception that failed the call, or null
+     */
+    public static void recordCall(SpanEventRecorder recorder, boolean stream, String status, Throwable error) {
+        AnthropicAttributes.recordCall(recorder, null, stream, status, error);
+    }
+
+    /**
+     * The request half of a call that the completion event records: see {@link AnthropicCall}.
+     */
+    public static AnthropicCall newCall(Object target, Object[] args, boolean stream) {
+        return new AnthropicCall(AnthropicAttributes.requestModel(AnthropicAttributes.firstArg(args)),
+                AnthropicAttributes.serverAddress(target), stream);
     }
 }

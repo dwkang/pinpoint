@@ -66,30 +66,47 @@ final class AnthropicAttributes {
     }
 
     static void recordDestination(SpanEventRecorder recorder, Object target) {
-        if (!(target instanceof ClientOptionsGetter)) {
+        final URI uri = baseUri(target);
+        if (uri == null) {
             return;
+        }
+        recorder.recordEndPoint(endPoint(uri));
+        recorder.recordDestinationId(uri.getHost());
+    }
+
+    /**
+     * @return {@code host} or {@code host:port} of the client's base URL, null when unknown
+     */
+    static String serverAddress(Object target) {
+        final URI uri = baseUri(target);
+        return uri == null ? null : endPoint(uri);
+    }
+
+    private static URI baseUri(Object target) {
+        if (!(target instanceof ClientOptionsGetter)) {
+            return null;
         }
         try {
             final ClientOptions options = ((ClientOptionsGetter) target)._$PINPOINT$_getClientOptions();
             if (options == null) {
-                return;
+                return null;
             }
             // The Anthropic API, or the base URL of a Bedrock / Vertex AI backend or of a gateway.
             final String baseUrl = baseUrl(options);
             if (baseUrl == null) {
-                return;
+                return null;
             }
             final URI uri = URI.create(baseUrl);
-            final String host = uri.getHost();
-            if (host == null) {
-                return;
-            }
-            final int port = uri.getPort();
-            recorder.recordEndPoint(port > 0 ? host + ":" + port : host);
-            recorder.recordDestinationId(host);
+            return uri.getHost() == null ? null : uri;
         } catch (Throwable th) {
-            debug("recordDestination", th);
+            debug("baseUrl", th);
+            return null;
         }
+    }
+
+    private static String endPoint(URI uri) {
+        final int port = uri.getPort();
+        return port > 0 ? uri.getHost() + ":" + port : uri.getHost();
     }
 
     /**
@@ -137,6 +154,13 @@ final class AnthropicAttributes {
             recorder.recordAttribute(AnthropicConstants.REQUEST_MODEL, model);
         }
         recorder.recordAttribute(AnthropicConstants.REQUEST_PARAMS, requestParams(params, stream));
+    }
+
+    static String requestModel(Object paramsObject) {
+        if (!(paramsObject instanceof MessageCreateParams)) {
+            return null;
+        }
+        return requestModel((MessageCreateParams) paramsObject);
     }
 
     private static String requestModel(MessageCreateParams params) {
@@ -321,7 +345,32 @@ final class AnthropicAttributes {
             recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_READ_INPUT_TOKENS, cacheReadInputTokens);
         }
         if (cacheCreationInputTokens > 0) {
-            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_CREATION_INPUT_TOKENS, cacheCreationInputTokens);
+            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_WRITE_INPUT_TOKENS, cacheCreationInputTokens);
+        }
+    }
+
+    /**
+     * Records what the call is and how it ended, on the span event that completes it. gen_ai.provider.name is recorded
+     * once per call and marks that event; the response and its usage follow.
+     *
+     * @param requestModel null on the request event, which records it before the call
+     * @param status       {@link AnthropicConstants#STATUS_COMPLETED} and the like, null when the end is not observed
+     * @param error        the exception that failed the call, or null
+     */
+    static void recordCall(SpanEventRecorder recorder, String requestModel, boolean stream, String status, Throwable error) {
+        recorder.recordAttribute(AnthropicConstants.PROVIDER_NAME, AnthropicConstants.GEN_AI_PROVIDER);
+        recorder.recordAttribute(AnthropicConstants.OPERATION_NAME, AnthropicConstants.GEN_AI_OPERATION_CHAT);
+        if (requestModel != null) {
+            recorder.recordAttribute(AnthropicConstants.REQUEST_MODEL, requestModel);
+        }
+        if (stream) {
+            recorder.recordAttribute(AnthropicConstants.REQUEST_STREAM, true);
+        }
+        if (status != null) {
+            recorder.recordAttribute(AnthropicConstants.STATUS, status);
+        }
+        if (error != null) {
+            recorder.recordAttribute(AnthropicConstants.ERROR_TYPE, error.getClass().getName());
         }
     }
 
@@ -338,6 +387,13 @@ final class AnthropicAttributes {
 
     static long toMillis(long nanos) {
         return Math.max(0L, nanos / 1_000_000L);
+    }
+
+    /**
+     * Seconds, as the gen_ai.* durations are, to the millisecond.
+     */
+    static double toSeconds(long nanos) {
+        return toMillis(nanos) / 1000d;
     }
 
     static void debug(String what, Throwable th) {

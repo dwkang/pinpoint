@@ -57,15 +57,20 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
         final Object startFrame = recorder.detachFrameObject();
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
+            AnthropicRecording.recordCall(recorder, true, AnthropicConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         // Not an accessor when the SDK's own OpenTelemetry tracing wraps the stream (3.x): the request event only.
         if (!streamEnable || !(result instanceof AnthropicStreamStateAccessor)) {
+            // The stream is not observed: the call is recorded here, without its usage.
+            AnthropicRecording.recordCall(recorder, true, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
-        ((AnthropicStreamStateAccessor) result)._$PINPOINT$_setAnthropicStreamState(new AnthropicStreamState(asyncContext, startNanos, markError));
+        final AnthropicStreamState state = new AnthropicStreamState(asyncContext, startNanos, markError,
+                AnthropicRecording.newCall(target, args, true));
+        ((AnthropicStreamStateAccessor) result)._$PINPOINT$_setAnthropicStreamState(state);
     }
 }
