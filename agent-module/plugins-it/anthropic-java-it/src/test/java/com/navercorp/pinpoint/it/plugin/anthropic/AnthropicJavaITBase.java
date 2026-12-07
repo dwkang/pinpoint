@@ -201,7 +201,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, MODEL,
                         annotation(FINISH_REASONS, "end_turn"),
                         // message_start: 210 input + 100 cache read; message_delta: 37 output
                         annotation(INPUT_TOKENS, 310L),
@@ -232,7 +232,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_STREAM_TOOL_USE),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("completed", MockAnthropicServer.STREAM_TOOL_USE_EVENTS, true,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockAnthropicServer.STREAM_TOOL_USE_EVENTS, true,
                         MockAnthropicServer.MODEL_STREAM_TOOL_USE,
                         annotation(FINISH_REASONS, "tool_use"),
                         annotation(TOOL_USE, 1),
@@ -262,7 +262,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("closed", 2, false, MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, false, MODEL,
                         annotation(INPUT_TOKENS, 310L),
                         annotation(CACHE_READ_TOKENS, 100L))));
         verifier.verifyTraceCount(0);
@@ -296,7 +296,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, GATEWAY_HOST_AND_PORT, GATEWAY_HOST,
                         annotation(REQUEST_MODEL, GATEWAY_MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, GATEWAY_HOST_AND_PORT, null, streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, GATEWAY_MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, GATEWAY_HOST_AND_PORT, GATEWAY_HOST, streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, GATEWAY_MODEL,
                         annotation(FINISH_REASONS, "end_turn"),
                         annotation(INPUT_TOKENS, 310L),
                         annotation(OUTPUT_TOKENS, 37L),
@@ -322,7 +322,7 @@ public abstract class AnthropicJavaITBase {
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=false, max_tokens=" + MAX_TOKENS)),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), null,
+                event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
                         // the call, with the request model of the request event
                         annotation(PROVIDER_NAME, PROVIDER),
                         annotation(OPERATION_NAME, OPERATION),
@@ -358,7 +358,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_STREAM_ERROR),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("closed", 2, false, MockAnthropicServer.MODEL_STREAM_ERROR,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, false, MockAnthropicServer.MODEL_STREAM_ERROR,
                         annotation(INPUT_TOKENS, 310L),
                         annotation(CACHE_READ_TOKENS, 100L))));
         verifier.verifyTraceCount(0);

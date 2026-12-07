@@ -27,5 +27,12 @@
             <version>3.0.0</version>
             <scope>provided</scope>
         </dependency>
+
+        <!-- TraceMetadataRegistrar: the unit tests register the service types and annotation keys of this plugin -->
+        <dependency>
+            <groupId>com.navercorp.pinpoint</groupId>
+            <artifactId>pinpoint-commons-profiler</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

@@ -28,7 +28,7 @@ public final class AnthropicRecording {
     }
 
     public static void recordRequest(SpanEventRecorder recorder, Object target, Object[] args, boolean stream) {
-        AnthropicAttributes.recordDestination(recorder, target);
+        AnthropicAttributes.recordDestination(recorder, AnthropicAttributes.baseUri(target));
         AnthropicAttributes.recordRequest(recorder, AnthropicAttributes.firstArg(args), stream);
     }
 
@@ -52,6 +52,6 @@ public final class AnthropicRecording {
      */
     public static AnthropicCall newCall(Object target, Object[] args, boolean stream) {
         return new AnthropicCall(AnthropicAttributes.requestModel(AnthropicAttributes.firstArg(args)),
-                AnthropicAttributes.serverAddress(target), stream);
+                AnthropicAttributes.baseUri(target), stream);
     }
 }

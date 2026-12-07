@@ -18,21 +18,23 @@ package com.navercorp.pinpoint.plugin.openai;
 
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 
+import java.net.URI;
+
 /**
  * The request half of a chat completion that ends after its request event (a stream, an async future), recorded with
- * the rest of the call on the completion event: the request model and endpoint of the request event, so that the call
- * reads from that one event.
+ * the rest of the call on the completion event: the request model, end point and destination of the request event, so
+ * that the call reads from that one event.
  */
 public final class OpenAiCall {
     /** null when unknown */
     private final String requestModel;
-    /** {@code host} or {@code host:port} of the base URL, null when unknown */
-    private final String serverAddress;
+    /** the client's base URL, null when unknown */
+    private final URI baseUri;
     private final boolean stream;
 
-    OpenAiCall(String requestModel, String serverAddress, boolean stream) {
+    OpenAiCall(String requestModel, URI baseUri, boolean stream) {
         this.requestModel = requestModel;
-        this.serverAddress = serverAddress;
+        this.baseUri = baseUri;
         this.stream = stream;
     }
 
@@ -41,9 +43,7 @@ public final class OpenAiCall {
      * @param error  the exception that failed the call, or null
      */
     void record(SpanEventRecorder recorder, String status, Throwable error) {
-        if (serverAddress != null) {
-            recorder.recordEndPoint(serverAddress);
-        }
+        OpenAiAttributes.recordDestination(recorder, baseUri);
         OpenAiAttributes.recordCall(recorder, requestModel, stream, status, error);
     }
 
@@ -51,7 +51,7 @@ public final class OpenAiCall {
     public String toString() {
         return "OpenAiCall{" +
                 "requestModel='" + requestModel + '\'' +
-                ", serverAddress='" + serverAddress + '\'' +
+                ", baseUri=" + baseUri +
                 ", stream=" + stream +
                 '}';
     }

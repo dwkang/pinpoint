@@ -49,24 +49,24 @@ final class OpenAiAttributes {
         return (args != null && args.length > 0) ? args[0] : null;
     }
 
-    static void recordDestination(SpanEventRecorder recorder, Object target) {
-        final URI uri = baseUri(target);
-        if (uri == null) {
+    /**
+     * Records the end point ({@code host} or {@code host:port}) and the destination ({@code host}) of the client's base
+     * URL, on the request event and on the event that completes the call alike.
+     *
+     * @param baseUri {@link #baseUri(Object)}, null when unknown
+     */
+    static void recordDestination(SpanEventRecorder recorder, URI baseUri) {
+        if (baseUri == null) {
             return;
         }
-        recorder.recordEndPoint(endPoint(uri));
-        recorder.recordDestinationId(uri.getHost());
+        recorder.recordEndPoint(endPoint(baseUri));
+        recorder.recordDestinationId(baseUri.getHost());
     }
 
     /**
-     * @return {@code host} or {@code host:port} of the client's base URL, null when unknown
+     * @return the client's base URL, null when unknown or without a host
      */
-    static String serverAddress(Object target) {
-        final URI uri = baseUri(target);
-        return uri == null ? null : endPoint(uri);
-    }
-
-    private static URI baseUri(Object target) {
+    static URI baseUri(Object target) {
         if (!(target instanceof ClientOptionsGetter)) {
             return null;
         }

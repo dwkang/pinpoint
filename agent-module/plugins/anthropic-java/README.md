@@ -59,7 +59,7 @@ map shows a code from the RPC range (9000–9999) as an UNKNOWN node unless an i
 | Code | Name | Properties | Used for |
 |---|---|---|---|
 | 2830 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
-| 2831 | `ANTHROPIC_INTERNAL` | – | stream / async completion event |
+| 2831 | `ANTHROPIC_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
 
 Annotation keys (**sandbox 940–956, 965 and 968, prototype values; replace before upstreaming**). Names follow the
 OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise. The `gen_ai.*` keys and
@@ -109,7 +109,7 @@ Each call is recorded once, on the span event that completes it, so that it read
 | Call | Recorded on |
 |---|---|
 | synchronous `create` | the request event (`ANTHROPIC`), in `after()` |
-| `createStreaming` | the `ANTHROPIC_INTERNAL` event recorded when the stream ends, with the endpoint and request model of the request event |
+| `createStreaming` | the `ANTHROPIC_INTERNAL` event recorded when the stream ends, with the end point, destination and request model of the request event |
 | async `create` | the `ANTHROPIC_INTERNAL` event recorded when the future completes, likewise |
 | a call that throws, or a stream that is not observed (`profiler.anthropic.stream.enable=false`, or wrapped by the SDK's own OpenTelemetry tracing) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
 

@@ -29,7 +29,7 @@ public final class OpenAiRecording {
     }
 
     public static void recordRequest(SpanEventRecorder recorder, Object target, Object[] args, boolean stream) {
-        OpenAiAttributes.recordDestination(recorder, target);
+        OpenAiAttributes.recordDestination(recorder, OpenAiAttributes.baseUri(target));
         OpenAiAttributes.recordRequest(recorder, OpenAiAttributes.firstArg(args), stream);
     }
 
@@ -53,7 +53,7 @@ public final class OpenAiRecording {
      */
     public static OpenAiCall newCall(Object target, Object[] args, boolean stream) {
         return new OpenAiCall(OpenAiAttributes.requestModel(OpenAiAttributes.firstArg(args)),
-                OpenAiAttributes.serverAddress(target), stream);
+                OpenAiAttributes.baseUri(target), stream);
     }
 
     public static OpenAiStreamState newStreamState(AsyncContext asyncContext, long startNanos, Object[] args, boolean markError,
