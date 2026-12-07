@@ -413,9 +413,7 @@ public class FilteredMapBuilderTest {
         // a client whose base URL has no host records no destination
         SpanEventBo completion = newLlmEvent(OPENAI_INTERNAL, 40, 1, provider(), status("completed"), duration(1.0));
         completion.setDestinationId(null);
-        span.addSpanChunkBo(newLlmSpanChunk(chunkKeyTime, completion,
-                // the other span chunk events are not added
-                new TestTraceUtils.CacheSpanEventBuilder("CacheName", "1.1.1.1", 0, 5).build()));
+        span.addSpanChunkBo(newLlmSpanChunk(chunkKeyTime, completion));
         TimeWindow timeWindow = new TimeWindow(Range.between(1, 200000));
 
         FilteredMap filteredMap = buildLlmMap(llmRegistry(), timeWindow, span);
@@ -428,8 +426,63 @@ public class FilteredMapBuilderTest {
                 .flatExtracting(LinkCallData::getTimeHistogram)
                 .extracting(TimeHistogram::getTimeStamp)
                 .containsExactly(eventTime);
-        assertThat(filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkDataList())
-                .extracting(link -> link.getToApplication().getApplicationName())
-                .doesNotContain("CacheName");
+    }
+
+    /**
+     * ROOT_APP -> APP_A, CacheName and an RPC without an acceptor, all called asynchronously: span chunk events
+     */
+    @Test
+    public void spanChunkEventsAreAddedAtTheTimeOfTheirChunk() {
+        final TimeWindow timeWindow = new TimeWindow(Range.between(1, 200000));
+        final FilteredMapBuilder builder = new FilteredMapBuilder(applicationFactory, registry, timeWindow);
+        final long rootSpanStartTime = 1000L;
+        final long chunkKeyTime = rootSpanStartTime + 130_000;
+        SpanBo rootSpan = new TestTraceUtils.SpanBuilder("ROOT_APP", "root-agent")
+                .spanId(RANDOM.nextLong())
+                .startTime(rootSpanStartTime)
+                .collectorAcceptTime(rootSpanStartTime + 200)
+                .elapsed(200)
+                .build();
+        long appASpanId = RANDOM.nextLong();
+        SpanBo appASpan = new TestTraceUtils.SpanBuilder("APP_A", "app-a")
+                .spanId(appASpanId)
+                .parentSpan(rootSpan)
+                .startTime(chunkKeyTime + 20)
+                .collectorAcceptTime(chunkKeyTime + 200)
+                .elapsed(100)
+                .build();
+        SpanChunkBo spanChunk = new SpanChunkBo();
+        spanChunk.getSpanOwner().setAgentId("root-agent");
+        spanChunk.getSpanOwner().setApplicationName("ROOT_APP");
+        spanChunk.setTraceTime(SpanVersion.TRACE_V2, chunkKeyTime);
+        spanChunk.addSpanEventBoList(List.of(
+                new TestTraceUtils.RpcSpanEventBuilder("www.foo.com/bar", 10, 150).nextSpanId(appASpanId).build(),
+                new TestTraceUtils.CacheSpanEventBuilder("CacheName", "1.1.1.1", 20, 130).build(),
+                new TestTraceUtils.RpcSpanEventBuilder("www.no-agent.com/bar", 30, 60).nextSpanId(RANDOM.nextLong()).build()));
+        rootSpan.addSpanChunkBo(spanChunk);
+
+        builder.addTransaction(List.of(rootSpan, appASpan));
+        LinkDataMap sourceLinkDataMap = builder.build().getLinkDataDuplexMap().getSourceLinkDataMap();
+
+        final ServiceType rootType = registry.findServiceType(TestTraceUtils.TEST_STAND_ALONE_TYPE_CODE);
+        // the acceptor of an asynchronous RPC is found as for a synchronous one
+        assertLinkTime(sourceLinkDataMap, rootType, "www.foo.com/bar", registry.findServiceType(TestTraceUtils.RPC_TYPE_CODE),
+                timeWindow.refineTimestamp(chunkKeyTime + 10));
+        assertLinkTime(sourceLinkDataMap, rootType, "CacheName", registry.findServiceType(TestTraceUtils.CACHE_TYPE_CODE),
+                timeWindow.refineTimestamp(chunkKeyTime + 20));
+        assertLinkTime(sourceLinkDataMap, rootType, "www.no-agent.com/bar", ServiceType.UNKNOWN,
+                timeWindow.refineTimestamp(chunkKeyTime + 30));
+        assertThat(timeWindow.refineTimestamp(chunkKeyTime + 20)).isNotEqualTo(timeWindow.refineTimestamp(rootSpanStartTime + 20));
+    }
+
+    private static void assertLinkTime(LinkDataMap linkDataMap, ServiceType fromServiceType,
+                                       String toApplicationName, ServiceType toServiceType, long timestamp) {
+        LinkData linkData = linkDataMap.getLinkData(LinkKey.of("ROOT_APP", fromServiceType, toApplicationName, toServiceType));
+        assertThat(linkData).as(toApplicationName).isNotNull();
+        assertThat(linkData.getLinkCallDataMap().getLinkDataList())
+                .flatExtracting(LinkCallData::getTimeHistogram)
+                .extracting(TimeHistogram::getTimeStamp)
+                .as(toApplicationName)
+                .containsExactly(timestamp);
     }
 }

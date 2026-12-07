@@ -428,11 +428,13 @@ public class FilteredMapBuilder {
         acceptor.accept(new SpanVisitor() {
             @Override
             public boolean visit(BasicSpan basicSpan, SpanEventBo spanEventBo) {
+                // the event of an asynchronous call is in a span chunk, and starts relative to the chunk's key time
+                final long baseTime = basicSpan instanceof SpanChunkBo spanChunkBo ? spanChunkBo.getKeyTimeMillis() : span.getStartTimeMillis();
                 final ServiceType eventServiceType = registry.findServiceType(spanEventBo.getServiceType());
                 if (eventServiceType.isLlm()) {
-                    addLlmNode(span, basicSpan, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
-                } else if (basicSpan instanceof SpanBo spanBo) {
-                    addNode(spanBo, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
+                    addLlmNode(span, baseTime, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
+                } else {
+                    addNode(span, baseTime, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
                 }
                 return SpanVisitor.REJECT;
             }
@@ -444,7 +446,7 @@ public class FilteredMapBuilder {
      * as the collector records its link ({@link LlmCallCompletion}). The completion event of a stream or of an
      * asynchronous call is in a span chunk, unless the call ended on the caller's own thread.
      */
-    private void addLlmNode(SpanBo span, BasicSpan basicSpan, Application srcApplication, LinkDataMap outLinkDataMap,
+    private void addLlmNode(SpanBo span, long baseTime, Application srcApplication, LinkDataMap outLinkDataMap,
                             SpanEventBo spanEvent, ServiceType eventServiceType) {
         final LlmCallCompletion call = LlmCallCompletion.read(spanEvent);
         if (call == null) {
@@ -457,15 +459,16 @@ public class FilteredMapBuilder {
 
         final int elapsed = (int) Math.min(call.elapsed(), Integer.MAX_VALUE);
         final short slotTime = getHistogramSlotTime(call.isError(), elapsed, destServiceType);
-        // the span event's start is relative to the span or the span chunk it is in
-        final long baseTime = basicSpan instanceof SpanChunkBo spanChunkBo ? spanChunkBo.getKeyTimeMillis() : span.getStartTimeMillis();
         final long spanEventTimeStamp = timeWindow.refineTimestamp(baseTime + spanEvent.getStartElapsed());
         // endPoint may be null
         final String destinationAgentId = Objects.toString(spanEvent.getEndPoint(), destApplication.getApplicationName());
         outLinkDataMap.addLinkData(srcApplication, span.getAgentId(), destApplication, destinationAgentId, spanEventTimeStamp, slotTime, 1);
     }
 
-    private void addNode(SpanBo span, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType) {
+    /**
+     * @param baseTime the start time of the span or the span chunk that the span event is in
+     */
+    private void addNode(SpanBo span, long baseTime, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType) {
         ServiceType destServiceType = eventServiceType;
         final Service service = srcApplication.getService();
 
@@ -505,7 +508,7 @@ public class FilteredMapBuilder {
         final short slotTime = getHistogramSlotTime(spanEvent, destServiceType);
 
         // FIXME
-        final long spanEventTimeStamp = timeWindow.refineTimestamp(span.getStartTimeMillis() + spanEvent.getStartElapsed());
+        final long spanEventTimeStamp = timeWindow.refineTimestamp(baseTime + spanEvent.getStartElapsed());
         if (logger.isTraceEnabled()) {
             logger.trace("spanEvent  src:{} {} -> dest:{} {}", srcApplication, span.getAgentId(), destApplication, spanEvent.getEndPoint());
         }
