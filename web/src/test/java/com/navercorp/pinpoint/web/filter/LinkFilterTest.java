@@ -2,12 +2,15 @@ package com.navercorp.pinpoint.web.filter;
 
 import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
+import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.bo.SpanOwner;
 import com.navercorp.pinpoint.common.server.bo.TraceSourceType;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
 import com.navercorp.pinpoint.common.trace.ServiceType;
+import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
+import com.navercorp.pinpoint.common.trace.ServiceTypeProperty;
 import com.navercorp.pinpoint.loader.service.AnnotationKeyRegistryService;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
 import com.navercorp.pinpoint.web.TestTraceUtils;
@@ -27,9 +30,11 @@ import static com.navercorp.pinpoint.web.TestTraceUtils.BACKEND_TYPE_NAME;
 import static com.navercorp.pinpoint.web.TestTraceUtils.MESSAGE_QUEUE_TYPE_CODE;
 import static com.navercorp.pinpoint.web.TestTraceUtils.MESSAGE_QUEUE_TYPE_NAME;
 import static com.navercorp.pinpoint.web.TestTraceUtils.RPC_TYPE_CODE;
+import static com.navercorp.pinpoint.web.TestTraceUtils.TOMCAT_TYPE_CODE;
 import static com.navercorp.pinpoint.web.TestTraceUtils.TOMCAT_TYPE_NAME;
 import static com.navercorp.pinpoint.web.TestTraceUtils.UNKNOWN_TYPE_NAME;
 import static com.navercorp.pinpoint.web.TestTraceUtils.USER_TYPE_NAME;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -481,4 +486,113 @@ public class LinkFilterTest {
         return new String(encode, StandardCharsets.UTF_8);
     }
 
+
+    // WAS -> LLM: a call matches on the span event that completes it, with the call's elapsed time and status, as the
+    // server map records the call's link (LlmCallCompletion)
+
+    private static final ServiceType OPENAI = ServiceTypeFactory.of(3100, "OPENAI",
+            ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
+    private static final ServiceType OPENAI_INTERNAL = ServiceTypeFactory.of(3101, "OPENAI_INTERNAL", "OPENAI");
+    private static final String LLM_DESTINATION = "api.openai.com";
+
+    private LinkFilter newLlmLinkFilter(String toApplicationName, Long fromResponseTime, Long toResponseTime, Boolean includeException) {
+        final ServiceType tomcat = serviceTypeRegistryService.findServiceTypeByName(TOMCAT_TYPE_NAME);
+        final ServiceTypeRegistryService registry = mock(ServiceTypeRegistryService.class);
+        when(registry.findServiceType(tomcat.getCode())).thenReturn(tomcat);
+        when(registry.findServiceType(OPENAI.getCode())).thenReturn(OPENAI);
+        when(registry.findServiceType(OPENAI_INTERNAL.getCode())).thenReturn(OPENAI_INTERNAL);
+        // as ServiceTypeRegistry: the desc lookup holds only the RECORD_STATISTICS and ALIAS types
+        when(registry.findDesc(tomcat.getDesc())).thenReturn(List.of(tomcat));
+        when(registry.findDesc(OPENAI.getDesc())).thenReturn(List.of(OPENAI));
+
+        FilterDescriptor descriptor = new FilterDescriptor(
+                newFromNode("APP_A", tomcat.getName(), null),
+                newToNode(toApplicationName, OPENAI.getName(), null),
+                newSelfNode(),
+                new FilterDescriptor.ResponseTime(fromResponseTime, toResponseTime),
+                new FilterDescriptor.Option(null, includeException));
+        return new LinkFilter(descriptor, new FilterHint(Collections.emptyList()), registry, annotationKeyRegistryService);
+    }
+
+    private static SpanEventBo newLlmEvent(ServiceType type, int endElapsed, AnnotationBo... annotations) {
+        SpanEventBo event = new SpanEventBo();
+        event.setServiceType(type.getCode());
+        event.setDestinationId(LLM_DESTINATION);
+        event.setEndPoint(LLM_DESTINATION + ":443");
+        event.setEndElapsed(endElapsed);
+        for (AnnotationBo annotation : annotations) {
+            event.addAnnotation(annotation);
+        }
+        return event;
+    }
+
+    private static AnnotationBo provider() {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_PROVIDER_NAME.getCode(), "openai");
+    }
+
+    private static AnnotationBo status(String status) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_STATUS.getCode(), status);
+    }
+
+    private static AnnotationBo duration(double seconds) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION.getCode(), seconds);
+    }
+
+    private static SpanBo newLlmSpan(SpanEventBo... events) {
+        SpanBo span = newSpanBo("APP_A", "AGENT_A");
+        span.setApplicationServiceType(TOMCAT_TYPE_CODE);
+        span.addSpanEventBoList(List.of(events));
+        return span;
+    }
+
+    private static SpanChunkBo newSpanChunk(SpanEventBo... events) {
+        SpanChunkBo spanChunk = new SpanChunkBo();
+        spanChunk.getSpanOwner().setAgentId("AGENT_A");
+        spanChunk.getSpanOwner().setApplicationName("APP_A");
+        spanChunk.addSpanEventBoList(List.of(events));
+        return spanChunk;
+    }
+
+    @Test
+    public void wasToLlmFilterMatchesACallOnItsCompletionEvent() {
+        // an asynchronous call of 6 s: its request event ends when the future is returned
+        SpanBo asynchronousCall = newLlmSpan(newLlmEvent(OPENAI, 1));
+        asynchronousCall.addSpanChunkBo(newSpanChunk(
+                newLlmEvent(OPENAI_INTERNAL, 1, provider(), status("completed"), duration(6.0))));
+        // a synchronous call of 50 ms
+        SpanBo synchronousCall = newLlmSpan(newLlmEvent(OPENAI, 50, provider(), status("completed")));
+
+        assertThat(newLlmLinkFilter(LLM_DESTINATION, null, null, null).include(List.of(asynchronousCall))).isTrue();
+        // the 5s~15s bar of the link
+        LinkFilter slowFilter = newLlmLinkFilter(LLM_DESTINATION, 5001L, 15000L, null);
+        assertThat(slowFilter.include(List.of(asynchronousCall))).isTrue();
+        assertThat(slowFilter.include(List.of(synchronousCall))).isFalse();
+        // the 5s bar: not the asynchronous call, whose request event takes 1 ms
+        LinkFilter fastFilter = newLlmLinkFilter(LLM_DESTINATION, 0L, 5000L, null);
+        assertThat(fastFilter.include(List.of(asynchronousCall))).isFalse();
+        assertThat(fastFilter.include(List.of(synchronousCall))).isTrue();
+    }
+
+    @Test
+    public void wasToLlmFilterMatchesAFailedCallOnItsCompletionEvent() {
+        // the future failed: an error status, no exception on either event
+        SpanBo failedCall = newLlmSpan(newLlmEvent(OPENAI, 1));
+        failedCall.addSpanChunkBo(newSpanChunk(
+                newLlmEvent(OPENAI_INTERNAL, 1, provider(), status("error"), duration(0.75))));
+
+        assertThat(newLlmLinkFilter(LLM_DESTINATION, null, null, true).include(List.of(failedCall))).isTrue();
+        assertThat(newLlmLinkFilter(LLM_DESTINATION, null, null, false).include(List.of(failedCall))).isFalse();
+    }
+
+    @Test
+    public void wasToLlmFilterMatchesTheUnknownLlmNode() {
+        // a client whose base URL has no host records no destination; the stream is read on the caller's thread
+        SpanEventBo request = newLlmEvent(OPENAI, 300);
+        request.setDestinationId(null);
+        SpanEventBo completion = newLlmEvent(OPENAI_INTERNAL, 1, provider(), status("completed"), duration(1.0));
+        completion.setDestinationId(null);
+        SpanBo span = newLlmSpan(request, completion);
+
+        assertThat(newLlmLinkFilter("UNKNOWN_LLM", null, null, null).include(List.of(span))).isTrue();
+    }
 }

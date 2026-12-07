@@ -25,6 +25,7 @@ import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.bo.TraceSourceType;
+import com.navercorp.pinpoint.common.server.trace.LlmCallCompletion;
 import com.navercorp.pinpoint.common.server.trace.ServerTraceId;
 import com.navercorp.pinpoint.common.server.util.UserNodeUtils;
 import com.navercorp.pinpoint.common.timeseries.window.TimeWindow;
@@ -427,16 +428,45 @@ public class FilteredMapBuilder {
         acceptor.accept(new SpanVisitor() {
             @Override
             public boolean visit(BasicSpan basicSpan, SpanEventBo spanEventBo) {
-                if (basicSpan instanceof SpanBo spanBo) {
-                    addNode(spanBo, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo);
+                final ServiceType eventServiceType = registry.findServiceType(spanEventBo.getServiceType());
+                if (eventServiceType.isLlm()) {
+                    addLlmNode(span, basicSpan, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
+                } else if (basicSpan instanceof SpanBo spanBo) {
+                    addNode(spanBo, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
                 }
                 return SpanVisitor.REJECT;
             }
         });
     }
 
-    private void addNode(SpanBo span, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent) {
-        ServiceType destServiceType = registry.findServiceType(spanEvent.getServiceType());
+    /**
+     * An LLM call is added once, on the span event that completes it, with the elapsed time and the status of the call,
+     * as the collector records its link ({@link LlmCallCompletion}). The completion event of a stream or of an
+     * asynchronous call is in a span chunk, unless the call ended on the caller's own thread.
+     */
+    private void addLlmNode(SpanBo span, BasicSpan basicSpan, Application srcApplication, LinkDataMap outLinkDataMap,
+                            SpanEventBo spanEvent, ServiceType eventServiceType) {
+        final LlmCallCompletion call = LlmCallCompletion.read(spanEvent);
+        if (call == null) {
+            // the request event of a call that ends on a later event
+            return;
+        }
+        final ServiceType destServiceType = LlmCallCompletion.nodeServiceType(eventServiceType, registry);
+        final String dest = Objects.toString(spanEvent.getDestinationId(), LlmCallCompletion.UNKNOWN_DESTINATION);
+        final Application destApplication = this.applicationFactory.createApplication(srcApplication.getService(), dest, destServiceType);
+
+        final int elapsed = (int) Math.min(call.elapsed(), Integer.MAX_VALUE);
+        final short slotTime = getHistogramSlotTime(call.isError(), elapsed, destServiceType);
+        // the span event's start is relative to the span or the span chunk it is in
+        final long baseTime = basicSpan instanceof SpanChunkBo spanChunkBo ? spanChunkBo.getKeyTimeMillis() : span.getStartTimeMillis();
+        final long spanEventTimeStamp = timeWindow.refineTimestamp(baseTime + spanEvent.getStartElapsed());
+        // endPoint may be null
+        final String destinationAgentId = Objects.toString(spanEvent.getEndPoint(), destApplication.getApplicationName());
+        outLinkDataMap.addLinkData(srcApplication, span.getAgentId(), destApplication, destinationAgentId, spanEventTimeStamp, slotTime, 1);
+    }
+
+    private void addNode(SpanBo span, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType) {
+        ServiceType destServiceType = eventServiceType;
         final Service service = srcApplication.getService();
 
         if (destServiceType.isAlias()) {

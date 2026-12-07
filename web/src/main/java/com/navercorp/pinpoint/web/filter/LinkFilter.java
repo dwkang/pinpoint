@@ -17,7 +17,6 @@
 package com.navercorp.pinpoint.web.filter;
 
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
-import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.util.StringUtils;
 import com.navercorp.pinpoint.loader.service.AnnotationKeyRegistryService;
@@ -59,7 +58,7 @@ public class LinkFilter implements Filter<List<SpanBo>> {
 
     private final Filter<SpanBo> spanResponseConditionFilter;
 
-    private final Filter<SpanEventBo> spanEventResponseConditionFilter;
+    private final SpanEventResponseConditionFilter spanEventResponseConditionFilter;
 
     private final FilterHint filterHint;
 
@@ -125,7 +124,7 @@ public class LinkFilter implements Filter<List<SpanBo>> {
         return new SpanResponseConditionFilter(responseTimeFilter, executionErrorFilter, SpanResponseConditionFilter.ErrorCheck.SPAN);
 
     }
-    private Filter<SpanEventBo> newSpanEventResponseConditionFilter(ResponseTimeFilter responseTimeFilter, ExecutionTypeFilter executionErrorFilter) {
+    private SpanEventResponseConditionFilter newSpanEventResponseConditionFilter(ResponseTimeFilter responseTimeFilter, ExecutionTypeFilter executionErrorFilter) {
         return new SpanEventResponseConditionFilter(responseTimeFilter, executionErrorFilter);
     }
 
@@ -168,7 +167,7 @@ public class LinkFilter implements Filter<List<SpanBo>> {
             return new WasToUnknownFilter(spanEventResponseConditionFilter, rpcUrlFilter);
         }
         if (includeWas(fromServiceDescList) && includeQueue(toServiceDescList)) {
-            return new WasToQueueFilter(spanEventResponseConditionFilter);
+            return new WasToQueueFilter(spanEventResponseConditionFilter, serviceTypeRegistryService);
         }
         if (includeQueue(fromServiceDescList) && includeWas(toServiceDescList)) {
             return new QueueToWasFilter(spanResponseConditionFilter, acceptURLFilter);
@@ -176,7 +175,7 @@ public class LinkFilter implements Filter<List<SpanBo>> {
         // TODO toServiceDescList check logic not exist.
 //        if (includeWas(fromServiceDescList) && isBackEnd????()) {
         if (includeWas(fromServiceDescList)) {
-            return new WasToBackendFilter(spanEventResponseConditionFilter);
+            return new WasToBackendFilter(spanEventResponseConditionFilter, serviceTypeRegistryService);
         }
         logger.warn("unsupported filter type:{}", this);
         throw new IllegalArgumentException("filter resolve fail:" + this);
