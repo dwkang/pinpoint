@@ -61,39 +61,37 @@ map shows a code from the RPC range (9000–9999) as an UNKNOWN node unless an i
 | 2830 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
 | 2831 | `ANTHROPIC_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
 
-Annotation keys (**sandbox 940–956, 965 and 968, prototype values; replace before upstreaming**). Names follow the
-OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise. The `gen_ai.*` keys and
-`error.type` are shared with the openai-java plugin and defined in commons `AnnotationKey`; the `anthropic.*` keys are
-in this plugin's `type-provider.yml`. "call" marks what the request event records when it completes the call (see
-below).
+Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise.
+The `gen_ai.*` keys and `error.type` (412–427) are shared with the openai-java plugin and defined in commons
+`AnnotationKey`; the `anthropic.*` keys (430–431) are in this plugin's `type-provider.yml`. "call" marks what the
+request event records when it completes the call (see below).
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
-| 950 | `gen_ai.request.model` | ✓ | ✓ |
-| 955 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, top_k (2.x), max_tokens, thinking, tools(count)` | |
-| 940 | `gen_ai.provider.name` (`anthropic`) | call | ✓ |
-| 941 | `gen_ai.operation.name` (`chat`) | call | ✓ |
-| 942 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
-| 947 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
-| 948 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
-| 968 | `anthropic.stream.events` | | stream |
-| 945 | `gen_ai.response.time_to_first_chunk` (seconds, to the first `content_block_delta`) | | stream |
-| 946 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
-| 951 | `gen_ai.response.model` | sync | ✓ |
-| 956 | `gen_ai.response.id` | sync | ✓ |
-| 954 | `gen_ai.response.finish_reasons` (the `stop_reason`) | sync | ✓ |
-| 965 | `anthropic.response.tool_use` (count of `tool_use` blocks) | sync | ✓ |
-| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream: output tokens once `message_delta` arrived) |
-| 943 | `gen_ai.usage.cache_read.input_tokens` (`cache_read_input_tokens`) | sync | ✓ |
-| 944 | `gen_ai.usage.cache_write.input_tokens` (`cache_creation_input_tokens`) | sync | ✓ |
+| 421 | `gen_ai.request.model` | ✓ | ✓ |
+| 426 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, top_k (2.x), max_tokens, thinking, tools(count)` | |
+| 412 | `gen_ai.provider.name` (`anthropic`) | call | ✓ |
+| 413 | `gen_ai.operation.name` (`chat`) | call | ✓ |
+| 414 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
+| 419 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
+| 420 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
+| 431 | `anthropic.stream.events` | | stream |
+| 417 | `gen_ai.response.time_to_first_chunk` (seconds, to the first `content_block_delta`) | | stream |
+| 418 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
+| 422 | `gen_ai.response.model` | sync | ✓ |
+| 427 | `gen_ai.response.id` | sync | ✓ |
+| 425 | `gen_ai.response.finish_reasons` (the `stop_reason`) | sync | ✓ |
+| 430 | `anthropic.response.tool_use` (count of `tool_use` blocks) | sync | ✓ |
+| 423 / 424 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream: output tokens once `message_delta` arrived) |
+| 415 | `gen_ai.usage.cache_read.input_tokens` (`cache_read_input_tokens`) | sync | ✓ |
+| 416 | `gen_ai.usage.cache_write.input_tokens` (`cache_creation_input_tokens`) | sync | ✓ |
 
-963 (`anthropic.usage.cache_read_input_tokens`), 964 (`anthropic.usage.cache_creation_input_tokens`), 966
-(`anthropic.stream.ttft_ms`), 967 (`anthropic.duration_ms`) and 969 (`anthropic.status`) were replaced by the shared
-keys 943, 944, 945, 946 and 947: do not reuse them.
+940–969 (the `AnnotationKey` sandbox) were the prototype codes of these keys and of the keys they replaced: do not reuse
+them.
 
 `gen_ai.usage.input_tokens` is every input token, as the semantic conventions define it and as the openai-java plugin
 (`prompt_tokens`) and the SDK's own OpenTelemetry spans report it: the API's `input_tokens` plus
-`cache_read_input_tokens` and `cache_creation_input_tokens`, which are also recorded on their own (943, 944). In a
+`cache_read_input_tokens` and `cache_creation_input_tokens`, which are also recorded on their own (415, 416). In a
 stream, the input and cache counts come from `message_start`, superseded by the cumulative ones of `message_delta` when
 the API sends them there.
 

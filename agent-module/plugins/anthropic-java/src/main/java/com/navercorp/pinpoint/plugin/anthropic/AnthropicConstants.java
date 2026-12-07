@@ -55,8 +55,8 @@ public final class AnthropicConstants {
     public static final AnnotationKey STATUS = AnnotationKey.GEN_AI_STATUS;
     public static final AnnotationKey ERROR_TYPE = AnnotationKey.ERROR_TYPE;
     /** Number of tool_use content blocks: tool calls the application is asked to run. */
-    public static final AnnotationKey RESPONSE_TOOL_USE = AnnotationKeyProvider.getByCode(965);
-    public static final AnnotationKey STREAM_EVENTS = AnnotationKeyProvider.getByCode(968);
+    public static final AnnotationKey RESPONSE_TOOL_USE = AnnotationKeyProvider.getByCode(430);
+    public static final AnnotationKey STREAM_EVENTS = AnnotationKeyProvider.getByCode(431);
 
     /** gen_ai.provider.name and gen_ai.operation.name of every call. */
     public static final String GEN_AI_PROVIDER = "anthropic";

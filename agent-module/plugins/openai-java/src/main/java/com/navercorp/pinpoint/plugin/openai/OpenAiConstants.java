@@ -50,8 +50,8 @@ public final class OpenAiConstants {
     public static final AnnotationKey OPERATION_DURATION = AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION;
     public static final AnnotationKey STATUS = AnnotationKey.GEN_AI_STATUS;
     public static final AnnotationKey ERROR_TYPE = AnnotationKey.ERROR_TYPE;
-    public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(958);
-    public static final AnnotationKey STREAM_CHUNKS = AnnotationKeyProvider.getByCode(961);
+    public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(428);
+    public static final AnnotationKey STREAM_CHUNKS = AnnotationKeyProvider.getByCode(429);
 
     /** gen_ai.provider.name and gen_ai.operation.name of every call. */
     public static final String GEN_AI_PROVIDER = "openai";

@@ -48,8 +48,8 @@ public class OpenAiCallTest {
         when(serviceTypes.findServiceTypeByName("OPENAI_INTERNAL")).thenReturn(ServiceTypeFactory.of(2821, "OPENAI_INTERNAL", "OPENAI"));
         TraceMetadataRegistrar.registerServiceTypes(serviceTypes);
         final AnnotationKeyLocator annotationKeys = mock(AnnotationKeyLocator.class);
-        when(annotationKeys.findAnnotationKey(958)).thenReturn(AnnotationKeyFactory.of(958, "openai.response.tool_calls"));
-        when(annotationKeys.findAnnotationKey(961)).thenReturn(AnnotationKeyFactory.of(961, "openai.stream.chunks"));
+        when(annotationKeys.findAnnotationKey(428)).thenReturn(AnnotationKeyFactory.of(428, "openai.response.tool_calls"));
+        when(annotationKeys.findAnnotationKey(429)).thenReturn(AnnotationKeyFactory.of(429, "openai.stream.chunks"));
         TraceMetadataRegistrar.registerAnnotationKeys(annotationKeys);
     }
 
