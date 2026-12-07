@@ -18,21 +18,23 @@ package com.navercorp.pinpoint.plugin.anthropic;
 
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 
+import java.net.URI;
+
 /**
  * The request half of a message call that ends after its request event (a stream, an async future), recorded with the
- * rest of the call on the completion event: the request model and endpoint of the request event, so that the call
- * reads from that one event.
+ * rest of the call on the completion event: the request model, end point and destination of the request event, so
+ * that the call reads from that one event.
  */
 public final class AnthropicCall {
     /** null when unknown */
     private final String requestModel;
-    /** {@code host} or {@code host:port} of the base URL, null when unknown */
-    private final String serverAddress;
+    /** the client's base URL, null when unknown */
+    private final URI baseUri;
     private final boolean stream;
 
-    AnthropicCall(String requestModel, String serverAddress, boolean stream) {
+    AnthropicCall(String requestModel, URI baseUri, boolean stream) {
         this.requestModel = requestModel;
-        this.serverAddress = serverAddress;
+        this.baseUri = baseUri;
         this.stream = stream;
     }
 
@@ -41,9 +43,7 @@ public final class AnthropicCall {
      * @param error  the exception that failed the call, or null
      */
     void record(SpanEventRecorder recorder, String status, Throwable error) {
-        if (serverAddress != null) {
-            recorder.recordEndPoint(serverAddress);
-        }
+        AnthropicAttributes.recordDestination(recorder, baseUri);
         AnthropicAttributes.recordCall(recorder, requestModel, stream, status, error);
     }
 
@@ -51,7 +51,7 @@ public final class AnthropicCall {
     public String toString() {
         return "AnthropicCall{" +
                 "requestModel='" + requestModel + '\'' +
-                ", serverAddress='" + serverAddress + '\'' +
+                ", baseUri=" + baseUri +
                 ", stream=" + stream +
                 '}';
     }

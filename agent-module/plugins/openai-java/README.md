@@ -53,7 +53,7 @@ RPC range (9000–9999) as an UNKNOWN node unless an instrumented application ac
 | Code | Name | Properties | Used for |
 |---|---|---|---|
 | 2820 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
-| 2821 | `OPENAI_INTERNAL` | – | stream / async completion event |
+| 2821 | `OPENAI_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
 
 Annotation keys (**sandbox 940–961, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
 GenAI semantic conventions where one exists, `openai.*` otherwise. The `gen_ai.*` keys and `error.type` are shared with
@@ -91,7 +91,7 @@ Each call is recorded once, on the span event that completes it, so that it read
 | Call | Recorded on |
 |---|---|
 | synchronous `create` | the request event (`OPENAI`), in `after()` |
-| `createStreaming` | the `OPENAI_INTERNAL` event recorded when the stream ends, with the endpoint and request model of the request event |
+| `createStreaming` | the `OPENAI_INTERNAL` event recorded when the stream ends, with the end point, destination and request model of the request event |
 | async `create` | the `OPENAI_INTERNAL` event recorded when the future completes, likewise |
 | a call that throws, or a stream that is not observed (`profiler.openai.stream.enable=false`) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
 

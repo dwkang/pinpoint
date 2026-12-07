@@ -196,7 +196,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
                         annotation(FINISH_REASONS, "stop"),
                         annotation(INPUT_TOKENS, 210L),
                         annotation(OUTPUT_TOKENS, 37L))));
@@ -224,7 +224,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=false")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS, MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS, MODEL,
                         annotation(FINISH_REASONS, "stop"))));
         verifier.verifyTraceCount(0);
     }
@@ -247,7 +247,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("closed", 2, MODEL)));
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, MODEL)));
         verifier.verifyTraceCount(0);
     }
 
@@ -280,7 +280,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, AZURE_HOST_AND_PORT, AZURE_HOST,
                         annotation(REQUEST_MODEL, AZURE_MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, AZURE_HOST_AND_PORT, null, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, AZURE_MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, AZURE_HOST_AND_PORT, AZURE_HOST, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, AZURE_MODEL,
                         annotation(FINISH_REASONS, "stop"),
                         annotation(INPUT_TOKENS, 210L),
                         annotation(OUTPUT_TOKENS, 37L))));
@@ -309,7 +309,7 @@ public abstract class OpenAiJavaITBase {
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=false")),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), null,
+                event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
                         // the call, with the request model of the request event
                         annotation(PROVIDER_NAME, PROVIDER),
                         annotation(OPERATION_NAME, OPERATION),
@@ -344,7 +344,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_STREAM_ERROR),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), null, streamCompletion("closed", 2, MockOpenAiServer.MODEL_STREAM_ERROR)));
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, MockOpenAiServer.MODEL_STREAM_ERROR)));
         verifier.verifyTraceCount(0);
     }
 
