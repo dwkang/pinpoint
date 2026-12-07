@@ -48,8 +48,8 @@ public class AnthropicCallTest {
         when(serviceTypes.findServiceTypeByName("ANTHROPIC_INTERNAL")).thenReturn(ServiceTypeFactory.of(2831, "ANTHROPIC_INTERNAL", "ANTHROPIC"));
         TraceMetadataRegistrar.registerServiceTypes(serviceTypes);
         final AnnotationKeyLocator annotationKeys = mock(AnnotationKeyLocator.class);
-        when(annotationKeys.findAnnotationKey(965)).thenReturn(AnnotationKeyFactory.of(965, "anthropic.response.tool_use"));
-        when(annotationKeys.findAnnotationKey(968)).thenReturn(AnnotationKeyFactory.of(968, "anthropic.stream.events"));
+        when(annotationKeys.findAnnotationKey(430)).thenReturn(AnnotationKeyFactory.of(430, "anthropic.response.tool_use"));
+        when(annotationKeys.findAnnotationKey(431)).thenReturn(AnnotationKeyFactory.of(431, "anthropic.stream.events"));
         TraceMetadataRegistrar.registerAnnotationKeys(annotationKeys);
     }
 

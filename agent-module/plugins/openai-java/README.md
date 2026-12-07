@@ -55,32 +55,32 @@ RPC range (9000–9999) as an UNKNOWN node unless an instrumented application ac
 | 2820 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
 | 2821 | `OPENAI_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
 
-Annotation keys (**sandbox 940–961, prototype values; replace before upstreaming**). Names follow the OpenTelemetry
-GenAI semantic conventions where one exists, `openai.*` otherwise. The `gen_ai.*` keys and `error.type` are shared with
-the anthropic-java plugin and defined in commons `AnnotationKey`; the `openai.*` keys are in this plugin's
-`type-provider.yml`. "call" marks what the request event records when it completes the call (see below).
+Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists, `openai.*` otherwise. The
+`gen_ai.*` keys and `error.type` (412–427) are shared with the anthropic-java plugin and defined in commons
+`AnnotationKey`; the `openai.*` keys (428–429) are in this plugin's `type-provider.yml`. "call" marks what the request
+event records when it completes the call (see below).
 
 | Code | Name | Request event | Completion event |
 |---|---|---|---|
-| 950 | `gen_ai.request.model` | ✓ | ✓ |
-| 955 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, max_(completion_)tokens, n, tools(count), include_usage` | |
-| 940 | `gen_ai.provider.name` (`openai`) | call | ✓ |
-| 941 | `gen_ai.operation.name` (`chat`) | call | ✓ |
-| 942 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
-| 947 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
-| 948 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
-| 961 | `openai.stream.chunks` | | stream |
-| 945 | `gen_ai.response.time_to_first_chunk` (seconds) | | stream |
-| 946 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
-| 951 | `gen_ai.response.model` | sync | ✓ |
-| 956 | `gen_ai.response.id` | sync | ✓ |
-| 954 | `gen_ai.response.finish_reasons` | sync | ✓ |
-| 958 | `openai.response.tool_calls` (count) | sync | async |
-| 952 / 953 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream only with `include_usage`) |
-| 943 | `gen_ai.usage.cache_read.input_tokens` (`prompt_tokens_details.cached_tokens`) | sync | ✓ |
+| 421 | `gen_ai.request.model` | ✓ | ✓ |
+| 426 | `gen_ai.request.params` | ✓ `stream, temperature, top_p, max_(completion_)tokens, n, tools(count), include_usage` | |
+| 412 | `gen_ai.provider.name` (`openai`) | call | ✓ |
+| 413 | `gen_ai.operation.name` (`chat`) | call | ✓ |
+| 414 | `gen_ai.request.stream` (`true`, streams only; not shown in the call tree) | call | stream |
+| 419 | `gen_ai.status` (`completed` / `closed` / `error`) | call | ✓ |
+| 420 | `error.type` (the exception class; not shown in the call tree, which shows the exception) | call | ✓ |
+| 429 | `openai.stream.chunks` | | stream |
+| 417 | `gen_ai.response.time_to_first_chunk` (seconds) | | stream |
+| 418 | `gen_ai.client.operation.duration` (seconds, from the request start) | | ✓ |
+| 422 | `gen_ai.response.model` | sync | ✓ |
+| 427 | `gen_ai.response.id` | sync | ✓ |
+| 425 | `gen_ai.response.finish_reasons` | sync | ✓ |
+| 428 | `openai.response.tool_calls` (count) | sync | async |
+| 423 / 424 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream only with `include_usage`) |
+| 415 | `gen_ai.usage.cache_read.input_tokens` (`prompt_tokens_details.cached_tokens`) | sync | ✓ |
 
-957 (`openai.usage.cached_tokens`), 959 (`openai.stream.ttft_ms`), 960 (`openai.duration_ms`) and 962 (`openai.status`)
-were replaced by the shared keys 943, 945, 946 and 947: do not reuse them.
+940–969 (the `AnnotationKey` sandbox) were the prototype codes of these keys and of the keys they replaced: do not reuse
+them.
 
 ### The call
 
