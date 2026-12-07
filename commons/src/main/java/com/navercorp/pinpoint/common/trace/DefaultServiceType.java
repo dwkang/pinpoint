@@ -176,6 +176,11 @@ class DefaultServiceType implements ServiceType {
     public boolean isWas() {
         return this.category == ServiceTypeCategory.SERVER;
     }
+
+    @Override
+    public boolean isLlm() {
+        return this.category == ServiceTypeCategory.LLM;
+    }
     
     @Override
     public String toString() {

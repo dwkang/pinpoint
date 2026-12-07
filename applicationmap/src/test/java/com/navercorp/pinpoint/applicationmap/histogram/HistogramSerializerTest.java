@@ -20,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 import com.navercorp.pinpoint.common.server.util.json.Jackson;
 import com.navercorp.pinpoint.common.server.util.json.TypeRef;
 import com.navercorp.pinpoint.common.trace.HistogramSchema;
+import com.navercorp.pinpoint.common.trace.HistogramSchemas;
 import com.navercorp.pinpoint.common.trace.HistogramSlot;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import org.apache.logging.log4j.LogManager;
@@ -27,6 +28,7 @@ import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -57,6 +59,22 @@ public class HistogramSerializerTest {
         Map<String, Object> hashMap = internalJson(original);
 
         Assertions.assertEquals(objectMapperHashMap, hashMap);
+    }
+
+    @Test
+    public void slowSchema() {
+        Histogram histogram = new Histogram(HistogramSchemas.SLOW_SCHEMA);
+        histogram.addCallCountByElapsedTime(1000, false);
+        histogram.addCallCountByElapsedTime(10000, false);
+        histogram.addCallCountByElapsedTime(20000, false);
+        histogram.addCallCountByElapsedTime(40000, false);
+        histogram.addCallCountByElapsedTime(40000, true);
+
+        String json = jsonMapper.writeValueAsString(histogram);
+        Map<String, Object> map = jsonMapper.readValue(json, TypeRef.map());
+
+        Assertions.assertEquals(Map.of("5s", 1, "15s", 1, "30s", 1, "Slow", 1, "Error", 1), map);
+        Assertions.assertEquals(List.of("5s", "15s", "30s", "Slow", "Error"), List.copyOf(map.keySet()));
     }
 
     /**

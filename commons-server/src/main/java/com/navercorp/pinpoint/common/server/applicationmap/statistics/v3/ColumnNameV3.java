@@ -45,6 +45,16 @@ public class ColumnNameV3 implements ColumnName {
     private static final ColumnNameV3 N_SLOW_ERROR = new ColumnNameV3(SlotCode.N_SLOW_ERROR.code());
     private static final ColumnNameV3 N_VERY_SLOW_ERROR = new ColumnNameV3(SlotCode.N_VERY_SLOW_ERROR.code());
 
+    private static final ColumnNameV3 S_FAST = new ColumnNameV3(SlotCode.S_FAST.code());
+    private static final ColumnNameV3 S_NORMAL = new ColumnNameV3(SlotCode.S_NORMAL.code());
+    private static final ColumnNameV3 S_SLOW = new ColumnNameV3(SlotCode.S_SLOW.code());
+    private static final ColumnNameV3 S_VERY_SLOW = new ColumnNameV3(SlotCode.S_VERY_SLOW.code());
+
+    private static final ColumnNameV3 S_FAST_ERROR = new ColumnNameV3(SlotCode.S_FAST_ERROR.code());
+    private static final ColumnNameV3 S_NORMAL_ERROR = new ColumnNameV3(SlotCode.S_NORMAL_ERROR.code());
+    private static final ColumnNameV3 S_SLOW_ERROR = new ColumnNameV3(SlotCode.S_SLOW_ERROR.code());
+    private static final ColumnNameV3 S_VERY_SLOW_ERROR = new ColumnNameV3(SlotCode.S_VERY_SLOW_ERROR.code());
+
     private static final ColumnNameV3 ERROR = new ColumnNameV3(SlotCode.ERROR.code());
     private static final ColumnNameV3 SUM_STAT = new ColumnNameV3(SlotCode.SUM_STAT.code());
     private static final ColumnNameV3 MAX_STAT = new ColumnNameV3(SlotCode.MAX_STAT.code());
@@ -74,6 +84,14 @@ public class ColumnNameV3 implements ColumnName {
             case N_NORMAL_ERROR -> N_NORMAL_ERROR;
             case N_SLOW_ERROR -> N_SLOW_ERROR;
             case N_VERY_SLOW_ERROR -> N_VERY_SLOW_ERROR;
+            case S_FAST -> S_FAST;
+            case S_NORMAL -> S_NORMAL;
+            case S_SLOW -> S_SLOW;
+            case S_VERY_SLOW -> S_VERY_SLOW;
+            case S_FAST_ERROR -> S_FAST_ERROR;
+            case S_NORMAL_ERROR -> S_NORMAL_ERROR;
+            case S_SLOW_ERROR -> S_SLOW_ERROR;
+            case S_VERY_SLOW_ERROR -> S_VERY_SLOW_ERROR;
             case ERROR -> ERROR;
             case SUM_STAT -> SUM_STAT;
             case MAX_STAT -> MAX_STAT;
