@@ -26,6 +26,7 @@ import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.bo.SpanOwner;
 import com.navercorp.pinpoint.common.server.bo.TraceSourceType;
+import com.navercorp.pinpoint.common.server.trace.LlmCallCompletion;
 import com.navercorp.pinpoint.common.server.uid.ServiceUid;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.trace.ServiceTypeCategory;
@@ -334,25 +335,40 @@ public class ApplicationMapBuilder {
                 continue;
             }
 
-            if (!spanEventType.isRecordStatistics()) {
-                continue;
+            final ServiceType outServiceType;
+            final int elapsed;
+            final boolean hasException;
+            if (spanEventType.isLlm()) {
+                // an LLM call is recorded once, on the span event that completes it, as the LLM statistics read it
+                final LlmCallCompletion call = LlmCallCompletion.read(spanEvent);
+                if (call == null) {
+                    // the request event of a call that ends on a later event
+                    continue;
+                }
+                outServiceType = LlmCallCompletion.nodeServiceType(spanEventType, registry);
+                elapsed = (int) Math.min(call.elapsed(), Integer.MAX_VALUE);
+                hasException = call.isError();
+            } else {
+                if (!spanEventType.isRecordStatistics()) {
+                    continue;
+                }
+                outServiceType = spanEventType;
+                // if terminal update statistics
+                elapsed = spanEvent.getEndElapsed();
+                hasException = spanEvent.hasException();
             }
 
-            final String spanEventApplicationName = normalize(spanEvent.getDestinationId(), spanEventType);
+            final String spanEventApplicationName = normalize(spanEvent.getDestinationId(), outServiceType);
             if (spanEventApplicationName == null) {
                 throttledLogger.info("Failed to insert statistics. Cause:SpanEvent has invalid format " +
                                 "selfApplication:{}/{}, spanEventApplication:{}/{}",
-                        selfVertex, agentId, spanEventApplicationName, spanEventType);
+                        selfVertex, agentId, spanEventApplicationName, outServiceType);
                 continue;
             }
 
             final String spanEventEndPoint = spanEvent.getEndPoint();
 
-            // if terminal update statistics
-            final int elapsed = spanEvent.getEndElapsed();
-            final boolean hasException = spanEvent.hasException();
-
-            Vertex outVertex = Vertex.of(selfVertex.serviceUid(), spanEventApplicationName, spanEventType);
+            Vertex outVertex = Vertex.of(selfVertex.serviceUid(), spanEventApplicationName, outServiceType);
             /*
              * save information to draw a server map based on statistics
              */
@@ -376,7 +392,7 @@ public class ApplicationMapBuilder {
         if (spanEventType.getCategory() == ServiceTypeCategory.LLM) {
             // empty LLM endpoint id
             if (spanEventApplicationName == null) {
-                return "UNKNOWN_LLM";
+                return LlmCallCompletion.UNKNOWN_DESTINATION;
             }
         }
         return spanEventApplicationName;
