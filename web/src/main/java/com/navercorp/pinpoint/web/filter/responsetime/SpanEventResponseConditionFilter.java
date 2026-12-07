@@ -37,10 +37,17 @@ public class SpanEventResponseConditionFilter implements Filter<SpanEventBo> {
 
     @Override
     public boolean include(SpanEventBo spanEventBo) {
-        if (responseTimeFilter.accept(spanEventBo.getEndElapsed()) == ResponseTimeFilter.REJECT) {
+        return include(spanEventBo.getEndElapsed(), spanEventBo.hasException());
+    }
+
+    /**
+     * The condition on a call that its span event does not span, e.g. an LLM call that ends on a later event.
+     */
+    public boolean include(long elapsed, boolean error) {
+        if (responseTimeFilter.accept(elapsed) == ResponseTimeFilter.REJECT) {
             return false;
         }
-        return executionErrorFilter.accept(spanEventBo.hasException());
+        return executionErrorFilter.accept(error);
     }
 
 
