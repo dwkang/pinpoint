@@ -1,7 +1,7 @@
 import React from 'react';
 import { ErrorBoundary } from '@pinpoint-fe/ui';
 import { GetServerMap } from '@pinpoint-fe/ui/src/constants';
-import { ResponseSummaryChart, ResponseAvgMaxChart, LoadChart, LoadChartProps } from '../Chart';
+import { ResponseSummaryChart, ResponseAvgMaxChart, LoadChart } from '../Chart';
 import { cn } from '../../lib';
 import { HelpPopover, Separator } from '..';
 import { colors } from '@pinpoint-fe/ui/src/constants';
@@ -96,24 +96,21 @@ export const ChartsBoard = ({
                       <HelpPopover helpKey="HELP_VIEWER.LOAD" />
                     </div>
                   }
-                  datas={(chartColors: LoadChartProps['chartColors']) => {
-                    const keys = Object.keys(chartColors!);
+                  // the slots of the histogram, in its order: LoadChart colors them by the order
+                  datas={{
+                    dates: timestamp || [],
+                    ...categories.reduce((prev, curr) => {
+                      const matchedHistogram = nodeData?.timeSeriesHistogram?.find(
+                        ({ key }: { key: string }) => key === curr,
+                      );
 
-                    return {
-                      dates: timestamp || [],
-                      ...keys.reduce((prev, curr) => {
-                        const matchedHistogram = nodeData?.timeSeriesHistogram?.find(
-                          ({ key }: { key: string }) => key === curr,
-                        );
-
-                        return matchedHistogram
-                          ? {
-                              ...prev,
-                              [curr]: matchedHistogram?.values || [],
-                            }
-                          : prev;
-                      }, {}),
-                    };
+                      return matchedHistogram
+                        ? {
+                            ...prev,
+                            [curr]: matchedHistogram?.values || [],
+                          }
+                        : prev;
+                    }, {}),
                   }}
                   emptyMessage={emptyMessage}
                 />
