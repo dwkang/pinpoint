@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { render } from '@testing-library/react';
+
+// echarts 와 인스턴스 훅은 모킹해, LoadChart 가 chart.setOption 에 넘기는 시리즈의 색만 본다.
+const mockSetOption = vi.fn();
+
+vi.mock('echarts/core', () => ({ use: vi.fn() }));
+vi.mock('echarts/charts', () => ({ LineChart: {} }));
+vi.mock('echarts/components', () => ({
+  GridComponent: {},
+  GraphicComponent: {},
+  TooltipComponent: {},
+  LegendComponent: {},
+}));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
+vi.mock('@pinpoint-fe/ui/src/hooks', () => ({ useTimezone: () => ['UTC'] }));
+vi.mock('../../../lib/charts/useEChartsInstance', () => ({
+  useEChartsInstance: () => ({
+    chartRef: { current: null },
+    chartInstanceRef: { current: { setOption: mockSetOption } },
+    renderRef: { current: null },
+  }),
+}));
+
+import { colors } from '@pinpoint-fe/ui/src/constants';
+import { LoadChart, LoadChartDataType } from './LoadChart';
+
+const seriesColors = (datas: LoadChartDataType, chartColors?: { [key: string]: string }) => {
+  mockSetOption.mockClear();
+  render(<LoadChart datas={datas} chartColors={chartColors} />);
+  const [option] = mockSetOption.mock.calls[0];
+  return option.series.map((s: { name: string; itemStyle: { color: string } }) => [
+    s.name,
+    s.itemStyle.color,
+  ]);
+};
+
+describe('LoadChart', () => {
+  beforeEach(() => {
+    mockSetOption.mockClear();
+  });
+
+  test('should color the slots by their order whatever their names', () => {
+    // NORMAL: 5s is the slow slot
+    expect(
+      seriesColors({ dates: [1], '1s': [1], '3s': [1], '5s': [1], Slow: [1], Error: [1] }),
+    ).toEqual([
+      ['1s', colors.fast],
+      ['3s', colors.normal],
+      ['5s', colors.delay],
+      ['Slow', colors.slow],
+      ['Error', colors.error],
+    ]);
+    // SLOW: 5s is the fast slot, and 15s and 30s are drawn too
+    expect(
+      seriesColors({ dates: [1], '5s': [1], '15s': [1], '30s': [1], Slow: [1], Error: [1] }),
+    ).toEqual([
+      ['5s', colors.fast],
+      ['15s', colors.normal],
+      ['30s', colors.delay],
+      ['Slow', colors.slow],
+      ['Error', colors.error],
+    ]);
+  });
+
+  test('should color the series by their keys when colors are given', () => {
+    expect(
+      seriesColors(
+        { dates: [1], Avg: [1], Max: [2] },
+        { Avg: colors.green[300], Max: colors.sky[500] },
+      ),
+    ).toEqual([
+      ['Avg', colors.green[300]],
+      ['Max', colors.sky[500]],
+    ]);
+  });
+});

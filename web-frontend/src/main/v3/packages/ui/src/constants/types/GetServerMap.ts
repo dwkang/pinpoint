@@ -162,5 +162,6 @@ export namespace GetServerMap {
     DATABASE = 'DATABASE', //((byte) 20)
     MESSAGE_BROKER = 'MESSAGE_BROKER', //((byte) 30)
     CACHE = 'CACHE', //((byte) 40)
+    LLM = 'LLM', //((byte) 60)
   }
 }

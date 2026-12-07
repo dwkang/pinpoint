@@ -34,9 +34,14 @@ export type LoadChartDataType = {
 
 export interface LoadChartProps {
   /**
-   * The key value of datas and the key value of color match each other.
+   * A series for each key besides dates, stacked in the order of the keys.
    */
-  datas: LoadChartDataType | ((colors: LoadChartProps['chartColors']) => LoadChartDataType);
+  datas: LoadChartDataType;
+  /**
+   * The color of each series by its key. Without it, the series take the response time slot colors
+   * in their order (fast, normal, delay, slow, error): the order of the keys of a histogram, whatever
+   * its slot names (1s/3s/5s, 100ms/300ms/500ms, 5s/15s/30s).
+   */
   chartColors?: {
     [key: string]: string;
   };
@@ -45,26 +50,18 @@ export interface LoadChartProps {
   emptyMessage?: string;
 }
 
+const SLOT_COLORS = [colors.fast, colors.normal, colors.delay, colors.slow, colors.error];
+
 export const LoadChart = ({
-  datas = {
+  datas: chartData = {
     dates: [],
   },
-  chartColors = {
-    '1s': colors.fast,
-    '100ms': colors.fast,
-    '3s': colors.normal,
-    '300ms': colors.normal,
-    '5s': colors.delay,
-    '500ms': colors.delay,
-    Slow: colors.slow,
-    Error: colors.error,
-  },
+  chartColors,
   title,
   className,
   emptyMessage = 'No Data',
 }: LoadChartProps) => {
   const [timezone] = useTimezone();
-  const chartData = typeof datas === 'function' ? datas?.(chartColors) : datas;
   const { chartRef, chartInstanceRef, renderRef } = useEChartsInstance();
 
   // 데이터 변경 시 차트 업데이트
@@ -79,7 +76,7 @@ export const LoadChart = ({
       dataKeys.some((key) => chartData[key] && chartData[key].length > 0);
 
     // 시리즈 데이터 생성
-    const series = dataKeys.map((key) => ({
+    const series = dataKeys.map((key, index) => ({
       name: key,
       type: 'line' as const,
       // 데이터 값이 0임에도 stacked area chart 에 표현되는 버그가 있어 0인 값은 아예 그려지지 않도록
@@ -94,7 +91,7 @@ export const LoadChart = ({
         width: 0,
       },
       itemStyle: {
-        color: chartColors[key] || colors.fast,
+        color: chartColors?.[key] ?? SLOT_COLORS[index] ?? colors.fast,
       },
       emphasis: {
         focus: 'series' as const,
