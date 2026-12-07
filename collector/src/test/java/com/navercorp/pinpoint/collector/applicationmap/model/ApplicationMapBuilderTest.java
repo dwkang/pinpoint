@@ -18,11 +18,16 @@ package com.navercorp.pinpoint.collector.applicationmap.model;
 
 import com.navercorp.pinpoint.collector.uid.service.ServiceLookupService;
 import com.navercorp.pinpoint.common.server.applicationmap.Vertex;
+import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
+import com.navercorp.pinpoint.common.server.bo.ExceptionInfo;
 import com.navercorp.pinpoint.common.server.bo.ParentApplication;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.uid.ServiceUid;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
+import com.navercorp.pinpoint.common.trace.HistogramSchema;
+import com.navercorp.pinpoint.common.trace.HistogramSlot;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.common.trace.ServiceTypeProperty;
@@ -35,6 +40,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.when;
 
 class ApplicationMapBuilderTest {
@@ -49,6 +55,8 @@ class ApplicationMapBuilderTest {
             ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
     private static final ServiceType LLM_TYPE = ServiceTypeFactory.of(3100, "TEST_LLM",
             ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
+    // the type of the event that completes a stream or an asynchronous call, whose desc is the request type's
+    private static final ServiceType LLM_INTERNAL_TYPE = ServiceTypeFactory.of(3101, "TEST_LLM_INTERNAL", "TEST_LLM");
 
     private static final long ACCEPT_TIME = 1000L;
 
@@ -63,6 +71,9 @@ class ApplicationMapBuilderTest {
         when(registry.findServiceType(QUEUE_TYPE.getCode())).thenReturn(QUEUE_TYPE);
         when(registry.findServiceType(DB_TYPE.getCode())).thenReturn(DB_TYPE);
         when(registry.findServiceType(LLM_TYPE.getCode())).thenReturn(LLM_TYPE);
+        when(registry.findServiceType(LLM_INTERNAL_TYPE.getCode())).thenReturn(LLM_INTERNAL_TYPE);
+        // as ServiceTypeRegistry: only the RECORD_STATISTICS and ALIAS types
+        when(registry.findDesc(LLM_TYPE.getDesc())).thenReturn(List.of(LLM_TYPE));
         ServiceLookupService serviceLookupService = Mockito.mock(ServiceLookupService.class);
         when(serviceLookupService.getServiceUid(Mockito.any()))
                 .thenReturn(CompletableFuture.completedFuture(ServiceUid.DEFAULT));
@@ -189,9 +200,9 @@ class ApplicationMapBuilderTest {
     void buildSpanEventWithoutDestinationUsesTheUnknownNodeOfItsCategory() {
         SpanBo span = newSpan();
         span.setParentSpanId(-1);
-        span.addSpanEvent(newTerminalEvent(LLM_TYPE, null));
+        span.addSpanEvent(withAnnotations(newTerminalEvent(LLM_TYPE, null), provider()));
         span.addSpanEvent(newTerminalEvent(DB_TYPE, null));
-        span.addSpanEvent(newTerminalEvent(LLM_TYPE, "api.openai.com"));
+        span.addSpanEvent(withAnnotations(newTerminalEvent(LLM_TYPE, "api.openai.com"), provider()));
         // no unknown node for the other categories: the event is skipped
         span.addSpanEvent(newTerminalEvent(RPC_TYPE, null));
 
@@ -202,6 +213,182 @@ class ApplicationMapBuilderTest {
                 new OutLinkRow(self, Vertex.of(self.serviceUid(), "UNKNOWN_LLM", LLM_TYPE), "host:443", 20, false),
                 new OutLinkRow(self, Vertex.of(self.serviceUid(), "UNKNOWN_DATABASE", DB_TYPE), "host:443", 20, false),
                 new OutLinkRow(self, Vertex.of(self.serviceUid(), "api.openai.com", LLM_TYPE), "host:443", 20, false));
+    }
+
+    // An LLM call is recorded once, on the span event that completes it (LlmCallCompletion), as the LLM statistics
+    // read it: the node of the request type, the elapsed time of the call, and its status.
+
+    private static final String LLM_DESTINATION = "api.openai.com";
+
+    private static SpanEventBo newLlmEvent(ServiceType type, int startElapsed, int endElapsed, AnnotationBo... annotations) {
+        SpanEventBo event = new SpanEventBo();
+        event.setServiceType(type.getCode());
+        event.setDestinationId(LLM_DESTINATION);
+        event.setEndPoint(LLM_DESTINATION + ":443");
+        event.setStartElapsed(startElapsed);
+        event.setEndElapsed(endElapsed);
+        return withAnnotations(event, annotations);
+    }
+
+    private static SpanEventBo withAnnotations(SpanEventBo event, AnnotationBo... annotations) {
+        for (AnnotationBo annotation : annotations) {
+            event.addAnnotation(annotation);
+        }
+        return event;
+    }
+
+    private static AnnotationBo provider() {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_PROVIDER_NAME.getCode(), "openai");
+    }
+
+    private static AnnotationBo status(String status) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_STATUS.getCode(), status);
+    }
+
+    private static AnnotationBo duration(double seconds) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION.getCode(), seconds);
+    }
+
+    private static AnnotationBo stream() {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_REQUEST_STREAM.getCode(), true);
+    }
+
+    private SpanChunkBo newSpanChunk(SpanEventBo... events) {
+        SpanChunkBo spanChunk = new SpanChunkBo();
+        spanChunk.getSpanOwner().setAgentId("agent1");
+        spanChunk.getSpanOwner().setApplicationName("app1");
+        spanChunk.setApplicationServiceType(APP_TYPE.getCode());
+        spanChunk.setEndPoint("self:8080");
+        spanChunk.setCollectorAcceptTime(ACCEPT_TIME);
+        spanChunk.addSpanEventBoList(List.of(events));
+        return spanChunk;
+    }
+
+    private static Vertex llmVertex(Vertex self) {
+        return Vertex.of(self.serviceUid(), LLM_DESTINATION, LLM_TYPE);
+    }
+
+    private static List<OutLinkRow> llmOutLinks(ApplicationMapModel model) {
+        return model.getOutLinks().stream().filter(row -> row.outVertex().serviceType().isLlm()).toList();
+    }
+
+    private static List<InLinkRow> llmInLinks(ApplicationMapModel model) {
+        return model.getInLinks().stream().filter(row -> row.inVertex().serviceType().isLlm()).toList();
+    }
+
+    private static HistogramSlot slot(OutLinkRow row) {
+        return row.outVertex().serviceType().getHistogramSchema().findHistogramSlot(row.elapsed(), row.error());
+    }
+
+    @Test
+    void llmSynchronousCallIsRecordedOnItsRequestEvent() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        span.addSpanEvent(newLlmEvent(LLM_TYPE, 10, 800, provider(), status("completed")));
+
+        ApplicationMapModel model = builder.build(span);
+
+        final Vertex self = selfVertex(span);
+        assertThat(llmOutLinks(model)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 800, false));
+        assertThat(llmInLinks(model)).containsExactly(
+                new InLinkRow(llmVertex(self), self, "self:8080", 800, false));
+        assertThat(slot(llmOutLinks(model).get(0))).isSameAs(LLM_TYPE.getHistogramSchema().getFastSlot());
+    }
+
+    @Test
+    void llmStreamIsRecordedOnItsCompletionEvent() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        // the request event covers the response headers only
+        span.addSpanEvent(newLlmEvent(LLM_TYPE, 10, 300, stream()));
+        // the caller read the stream on its own thread: the completion event is in the span, 6 s after the request
+        span.addSpanEvent(newLlmEvent(LLM_INTERNAL_TYPE, 6010, 1, provider(), stream(), status("completed"), duration(6.0)));
+
+        ApplicationMapModel model = builder.build(span);
+
+        final Vertex self = selfVertex(span);
+        // once, on the node of the request type, with the elapsed time of the stream
+        assertThat(llmOutLinks(model)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 6000, false));
+        assertThat(llmInLinks(model)).containsExactly(
+                new InLinkRow(llmVertex(self), self, "self:8080", 6000, false));
+        assertThat(slot(llmOutLinks(model).get(0))).isSameAs(LLM_TYPE.getHistogramSchema().getNormalSlot());
+    }
+
+    @Test
+    void llmAsynchronousCallIsRecordedOnItsCompletionEventInASpanChunk() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        // the request event ends when the future is returned
+        span.addSpanEvent(newLlmEvent(LLM_TYPE, 10, 0));
+        SpanChunkBo spanChunk = newSpanChunk(
+                newLlmEvent(LLM_INTERNAL_TYPE, 0, 1, provider(), status("completed"), duration(2.345)));
+
+        ApplicationMapModel spanModel = builder.build(span);
+        ApplicationMapModel chunkModel = builder.build(spanChunk);
+
+        assertThat(llmOutLinks(spanModel)).isEmpty();
+        assertThat(llmInLinks(spanModel)).isEmpty();
+        final Vertex self = Vertex.of(spanChunk.getServiceUid().getUid(), "app1", APP_TYPE);
+        assertThat(llmOutLinks(chunkModel)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 2345, false));
+        assertThat(llmInLinks(chunkModel)).containsExactly(
+                new InLinkRow(llmVertex(self), self, "self:8080", 2345, false));
+    }
+
+    @Test
+    void llmCallWhoseEndIsNotObservedIsRecordedOnItsRequestEvent() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        // a stream that is not observed (profiler.openai.stream.enable=false): no status
+        span.addSpanEvent(newLlmEvent(LLM_TYPE, 10, 200, provider(), stream()));
+
+        ApplicationMapModel model = builder.build(span);
+
+        final Vertex self = selfVertex(span);
+        assertThat(llmOutLinks(model)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 200, false));
+        assertThat(llmInLinks(model)).hasSize(1);
+    }
+
+    @Test
+    void llmCallFailures() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        SpanEventBo synchronousFailure = newLlmEvent(LLM_TYPE, 10, 150, provider(), status("error"));
+        synchronousFailure.setExceptionInfo(new ExceptionInfo(7, "429"));
+        span.addSpanEvent(synchronousFailure);
+        // the future failed: an error status, no exception on the completion event
+        SpanChunkBo spanChunk = newSpanChunk(
+                newLlmEvent(LLM_INTERNAL_TYPE, 0, 1, provider(), status("error"), duration(0.75)));
+
+        ApplicationMapModel spanModel = builder.build(span);
+        ApplicationMapModel chunkModel = builder.build(spanChunk);
+
+        final Vertex self = selfVertex(span);
+        assertThat(llmOutLinks(spanModel)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 150, true));
+        assertThat(llmOutLinks(chunkModel)).containsExactly(
+                new OutLinkRow(self, llmVertex(self), "api.openai.com:443", 750, true));
+        assertThat(llmInLinks(chunkModel)).containsExactly(
+                new InLinkRow(llmVertex(self), self, "self:8080", 750, true));
+        final HistogramSchema schema = LLM_TYPE.getHistogramSchema();
+        assertThat(slot(llmOutLinks(spanModel).get(0))).isSameAs(schema.getFastErrorSlot());
+        assertThat(slot(llmOutLinks(chunkModel).get(0))).isSameAs(schema.getFastErrorSlot());
+    }
+
+    @Test
+    void llmCompletionEventWithoutDestinationUsesTheUnknownLlmNode() {
+        // a client whose base URL has no host records no destination
+        SpanEventBo completion = newLlmEvent(LLM_INTERNAL_TYPE, 0, 1, provider(), status("completed"), duration(1.0));
+        completion.setDestinationId(null);
+
+        ApplicationMapModel model = builder.build(newSpanChunk(completion));
+
+        assertThat(llmOutLinks(model)).extracting(OutLinkRow::outVertex)
+                .extracting(Vertex::applicationName, Vertex::serviceType)
+                .containsExactly(tuple("UNKNOWN_LLM", LLM_TYPE));
     }
 
     @Test
