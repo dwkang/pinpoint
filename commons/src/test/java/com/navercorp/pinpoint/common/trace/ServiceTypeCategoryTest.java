@@ -24,6 +24,23 @@ class ServiceTypeCategoryTest {
     }
 
     @Test
+    void findCategory_llm() {
+        Assertions.assertEquals(ServiceTypeCategory.LLM, ServiceTypeCategory.findCategory(3000));
+        Assertions.assertEquals(ServiceTypeCategory.LLM, ServiceTypeCategory.findCategory(3100));
+        Assertions.assertEquals(ServiceTypeCategory.LLM, ServiceTypeCategory.findCategory(3999));
+        Assertions.assertEquals(NodeCategory.LLM, ServiceTypeCategory.LLM.nodeCategory());
+        Assertions.assertSame(HistogramSchemas.SLOW_SCHEMA, ServiceTypeCategory.LLM.getHistogramSchema());
+        // 4000~4999 stay unassigned
+        Assertions.assertThrows(IllegalArgumentException.class, () -> ServiceTypeCategory.findCategory(4000));
+
+        ServiceType openai = ServiceTypeFactory.of(3100, "OPENAI", ServiceTypeProperty.TERMINAL);
+        Assertions.assertTrue(openai.isLlm());
+        Assertions.assertFalse(openai.isWas());
+        Assertions.assertSame(HistogramSchemas.SLOW_SCHEMA, openai.getHistogramSchema());
+        Assertions.assertFalse(ServiceTypeFactory.of(2100, "MYSQL").isLlm());
+    }
+
+    @Test
     void findCategory_error() {
         Assertions.assertThrows(IllegalArgumentException.class, () -> ServiceTypeCategory.findCategory(-1000));
 

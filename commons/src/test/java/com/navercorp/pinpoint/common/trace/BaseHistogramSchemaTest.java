@@ -32,4 +32,41 @@ class BaseHistogramSchemaTest {
         HistogramSlot fastFailed = schema.findHistogramSlot(1000, true);
         Assertions.assertEquals(schema.getFastErrorSlot(), fastFailed);
     }
+
+    @Test
+    void slowSchema() {
+        HistogramSchema schema = HistogramSchemas.SLOW_SCHEMA;
+        Assertions.assertEquals(Schema.SLOW, schema.getSchema());
+        Assertions.assertEquals(Schema.SLOW, Schema.getSchema(schema.getTypeCode()));
+
+        Assertions.assertEquals(SlotCode.S_FAST, schema.findHistogramSlot(0, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_FAST, schema.findHistogramSlot(4999, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_FAST, schema.findHistogramSlot(5000, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_NORMAL, schema.findHistogramSlot(5001, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_NORMAL, schema.findHistogramSlot(15000, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_SLOW, schema.findHistogramSlot(15001, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_SLOW, schema.findHistogramSlot(30000, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_VERY_SLOW, schema.findHistogramSlot(30001, false).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_VERY_SLOW, schema.findHistogramSlot(Integer.MAX_VALUE, false).getSlotCode());
+
+        Assertions.assertEquals(SlotCode.S_FAST_ERROR, schema.findHistogramSlot(5000, true).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_NORMAL_ERROR, schema.findHistogramSlot(5001, true).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_SLOW_ERROR, schema.findHistogramSlot(30000, true).getSlotCode());
+        Assertions.assertEquals(SlotCode.S_VERY_SLOW_ERROR, schema.findHistogramSlot(30001, true).getSlotCode());
+
+        Assertions.assertEquals("5s", schema.getFastSlot().getSlotName());
+        Assertions.assertEquals("15s", schema.getNormalSlot().getSlotName());
+        Assertions.assertEquals("30s", schema.getSlowSlot().getSlotName());
+        Assertions.assertEquals("Slow", schema.getVerySlowSlot().getSlotName());
+        // Histogram.addCallCount() tells the error slots apart by size
+        Assertions.assertTrue(schema.getVerySlowErrorSlot().getSlotTime() < schema.getSlowErrorSlot().getSlotTime());
+        Assertions.assertTrue(schema.getSlowSlot().getSlotTime() < schema.getMaxStatSlot().getSlotTime());
+    }
+
+    @Test
+    void slotCodesAreUnique() {
+        for (SlotCode slotCode : SlotCode.values()) {
+            Assertions.assertSame(slotCode, SlotCode.valueOf(slotCode.code()));
+        }
+    }
 }

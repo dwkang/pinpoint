@@ -41,6 +41,16 @@ public enum SlotCode {
     N_SLOW_ERROR(-13),
     N_VERY_SLOW_ERROR(-14),
 
+    S_FAST(21),
+    S_NORMAL(22),
+    S_SLOW(23),
+    S_VERY_SLOW(24),
+
+    S_FAST_ERROR(-21),
+    S_NORMAL_ERROR(-22),
+    S_SLOW_ERROR(-23),
+    S_VERY_SLOW_ERROR(-24),
+
 
     ERROR(-128),
     SUM_STAT(112),

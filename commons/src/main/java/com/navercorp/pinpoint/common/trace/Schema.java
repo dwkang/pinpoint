@@ -2,7 +2,8 @@ package com.navercorp.pinpoint.common.trace;
 
 public enum Schema {
     FAST(1),
-    NORMAL(2);
+    NORMAL(2),
+    SLOW(3);
 
     private final int type;
 
@@ -20,6 +21,8 @@ public enum Schema {
                 return FAST;
             case 2:
                 return NORMAL;
+            case 3:
+                return SLOW;
             default:
                 throw new IllegalArgumentException("unknown type: " + type);
         }
