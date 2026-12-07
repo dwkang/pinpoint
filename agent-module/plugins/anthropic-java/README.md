@@ -53,13 +53,13 @@ Completions are recorded from plugin code (a transform, a future callback), not 
 
 ## Recorded data
 
-Service types. They use the Database range, like `AWS_SDK_S3` (2810/2811) and `OPENAI` (2820/2821): the web server
-map shows a code from the RPC range (9000–9999) as an UNKNOWN node unless an instrumented application accepted the call.
+Service types. They use the LLM range (3000–3999), like `OPENAI` (3100/3101): the web server map draws them as LLM
+nodes, with the SLOW histogram (5s / 15s / 30s / Slow). 2830/2831 were their prototype codes in the Database range.
 
 | Code | Name | Properties | Used for |
 |---|---|---|---|
-| 2830 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
-| 2831 | `ANTHROPIC_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
+| 3200 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
+| 3201 | `ANTHROPIC_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
 
 Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise.
 The `gen_ai.*` keys and `error.type` (412–427) are shared with the openai-java plugin and defined in commons

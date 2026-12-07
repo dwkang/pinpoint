@@ -45,6 +45,10 @@ class ApplicationMapBuilderTest {
     private static final ServiceType INTERNAL_TYPE = ServiceTypeFactory.of(5011, "TEST_INTERNAL");
     private static final ServiceType QUEUE_TYPE = ServiceTypeFactory.of(8990, "TEST_QUEUE",
             ServiceTypeProperty.QUEUE, ServiceTypeProperty.RECORD_STATISTICS);
+    private static final ServiceType DB_TYPE = ServiceTypeFactory.of(2101, "TEST_DB",
+            ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
+    private static final ServiceType LLM_TYPE = ServiceTypeFactory.of(3100, "TEST_LLM",
+            ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
 
     private static final long ACCEPT_TIME = 1000L;
 
@@ -57,6 +61,8 @@ class ApplicationMapBuilderTest {
         when(registry.findServiceType(RPC_TYPE.getCode())).thenReturn(RPC_TYPE);
         when(registry.findServiceType(INTERNAL_TYPE.getCode())).thenReturn(INTERNAL_TYPE);
         when(registry.findServiceType(QUEUE_TYPE.getCode())).thenReturn(QUEUE_TYPE);
+        when(registry.findServiceType(DB_TYPE.getCode())).thenReturn(DB_TYPE);
+        when(registry.findServiceType(LLM_TYPE.getCode())).thenReturn(LLM_TYPE);
         ServiceLookupService serviceLookupService = Mockito.mock(ServiceLookupService.class);
         when(serviceLookupService.getServiceUid(Mockito.any()))
                 .thenReturn(CompletableFuture.completedFuture(ServiceUid.DEFAULT));
@@ -168,6 +174,34 @@ class ApplicationMapBuilderTest {
         // only the root span's USER in-link, no event links
         assertThat(model.getInLinks()).hasSize(1);
         assertThat(model.getOutLinks()).isEmpty();
+    }
+
+    private SpanEventBo newTerminalEvent(ServiceType type, String destinationId) {
+        SpanEventBo event = new SpanEventBo();
+        event.setServiceType(type.getCode());
+        event.setDestinationId(destinationId);
+        event.setEndPoint("host:443");
+        event.setEndElapsed(20);
+        return event;
+    }
+
+    @Test
+    void buildSpanEventWithoutDestinationUsesTheUnknownNodeOfItsCategory() {
+        SpanBo span = newSpan();
+        span.setParentSpanId(-1);
+        span.addSpanEvent(newTerminalEvent(LLM_TYPE, null));
+        span.addSpanEvent(newTerminalEvent(DB_TYPE, null));
+        span.addSpanEvent(newTerminalEvent(LLM_TYPE, "api.openai.com"));
+        // no unknown node for the other categories: the event is skipped
+        span.addSpanEvent(newTerminalEvent(RPC_TYPE, null));
+
+        ApplicationMapModel model = builder.build(span);
+
+        final Vertex self = selfVertex(span);
+        assertThat(model.getOutLinks()).containsExactly(
+                new OutLinkRow(self, Vertex.of(self.serviceUid(), "UNKNOWN_LLM", LLM_TYPE), "host:443", 20, false),
+                new OutLinkRow(self, Vertex.of(self.serviceUid(), "UNKNOWN_DATABASE", DB_TYPE), "host:443", 20, false),
+                new OutLinkRow(self, Vertex.of(self.serviceUid(), "api.openai.com", LLM_TYPE), "host:443", 20, false));
     }
 
     @Test
