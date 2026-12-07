@@ -44,8 +44,8 @@ public class OpenAiCallTest {
     public static void registerTraceMetadata() {
         // OpenAiConstants reads its service types and annotation keys from these registries (type-provider.yml)
         final ServiceTypeLocator serviceTypes = mock(ServiceTypeLocator.class);
-        when(serviceTypes.findServiceTypeByName("OPENAI")).thenReturn(ServiceTypeFactory.of(2820, "OPENAI"));
-        when(serviceTypes.findServiceTypeByName("OPENAI_INTERNAL")).thenReturn(ServiceTypeFactory.of(2821, "OPENAI_INTERNAL", "OPENAI"));
+        when(serviceTypes.findServiceTypeByName("OPENAI")).thenReturn(ServiceTypeFactory.of(3100, "OPENAI"));
+        when(serviceTypes.findServiceTypeByName("OPENAI_INTERNAL")).thenReturn(ServiceTypeFactory.of(3101, "OPENAI_INTERNAL", "OPENAI"));
         TraceMetadataRegistrar.registerServiceTypes(serviceTypes);
         final AnnotationKeyLocator annotationKeys = mock(AnnotationKeyLocator.class);
         when(annotationKeys.findAnnotationKey(428)).thenReturn(AnnotationKeyFactory.of(428, "openai.response.tool_calls"));

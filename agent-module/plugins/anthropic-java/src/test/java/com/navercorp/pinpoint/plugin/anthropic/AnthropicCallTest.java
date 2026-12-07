@@ -44,8 +44,8 @@ public class AnthropicCallTest {
     public static void registerTraceMetadata() {
         // AnthropicConstants reads its service types and annotation keys from these registries (type-provider.yml)
         final ServiceTypeLocator serviceTypes = mock(ServiceTypeLocator.class);
-        when(serviceTypes.findServiceTypeByName("ANTHROPIC")).thenReturn(ServiceTypeFactory.of(2830, "ANTHROPIC"));
-        when(serviceTypes.findServiceTypeByName("ANTHROPIC_INTERNAL")).thenReturn(ServiceTypeFactory.of(2831, "ANTHROPIC_INTERNAL", "ANTHROPIC"));
+        when(serviceTypes.findServiceTypeByName("ANTHROPIC")).thenReturn(ServiceTypeFactory.of(3200, "ANTHROPIC"));
+        when(serviceTypes.findServiceTypeByName("ANTHROPIC_INTERNAL")).thenReturn(ServiceTypeFactory.of(3201, "ANTHROPIC_INTERNAL", "ANTHROPIC"));
         TraceMetadataRegistrar.registerServiceTypes(serviceTypes);
         final AnnotationKeyLocator annotationKeys = mock(AnnotationKeyLocator.class);
         when(annotationKeys.findAnnotationKey(430)).thenReturn(AnnotationKeyFactory.of(430, "anthropic.response.tool_use"));

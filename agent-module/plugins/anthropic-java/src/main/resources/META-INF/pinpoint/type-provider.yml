@@ -1,11 +1,11 @@
-# The service types use the Database range (2000~2899) like AWS_SDK_S3 (2810/2811) and OPENAI (2820/2821). The web
-# server map shows a code from the RPC range (9000~9999) as an UNKNOWN node unless an instrumented application accepted
-# the call.
+# The service types use the LLM range (3000~3999): the server map draws them as LLM nodes with the SLOW histogram
+# (5s/15s/30s/Slow). 3000 is kept for a generic LLM type, and each provider takes a hundred: Anthropic 3200~3299.
+# 2830/2831 (Database range) were the prototype codes: do not reuse them.
 # The gen_ai.* keys and error.type (412~427) are shared with the other LLM SDK plugins and defined in commons
 # AnnotationKey. The anthropic.* keys are 430~431, after the openai.* keys of the openai-java plugin (428~429).
 # 940~969 (AnnotationKey sandbox) were the prototype codes of these keys: do not reuse them.
 serviceTypes:
-    - code: 2830
+    - code: 3200
       name: 'ANTHROPIC'
       desc: 'ANTHROPIC'
       property:
@@ -15,7 +15,7 @@ serviceTypes:
       matcher:
           type: 'exact'
           code: 421 # gen_ai.request.model
-    - code: 2831
+    - code: 3201
       name: 'ANTHROPIC_INTERNAL'
       desc: 'ANTHROPIC'
       matcher:

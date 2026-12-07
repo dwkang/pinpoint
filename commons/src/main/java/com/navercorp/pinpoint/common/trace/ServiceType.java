@@ -163,17 +163,21 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  * <tr><td>2811</td><td>AWS_SDK_S3_INTERNAL</td></tr>
  * <tr><td>2820</td><td>PINOT</td></tr>
  * <tr><td>2821</td><td>PINOT_EXECUTE_QUERY</td></tr>
- * <tr><td>2820</td><td>OPENAI</td></tr>
- * <tr><td>2821</td><td>OPENAI_INTERNAL</td></tr>
- * <tr><td>2830</td><td>ANTHROPIC</td></tr>
- * <tr><td>2831</td><td>ANTHROPIC_INTERNAL</td></tr>
+ * <tr><td><s>2830</s></td><td><s>ANTHROPIC</s> prototype, moved to 3200, do not reuse</td></tr>
+ * <tr><td><s>2831</s></td><td><s>ANTHROPIC_INTERNAL</s> prototype, moved to 3201, do not reuse</td></tr>
  * </table>
  *
  * <h3>Database Sandbox (2900 ~ 2999)</h3>
  *
  *
  * <h3>LLM (3000 ~ 3999) Slow Histogram</h3>
- *
+ * <table>
+ * <tr><td>3000</td><td><i>RESERVED</i> generic LLM</td></tr>
+ * <tr><td>3100</td><td>OPENAI</td></tr>
+ * <tr><td>3101</td><td>OPENAI_INTERNAL</td></tr>
+ * <tr><td>3200</td><td>ANTHROPIC</td></tr>
+ * <tr><td>3201</td><td>ANTHROPIC_INTERNAL</td></tr>
+ * </table>
  *
  * <h3>RESERVED (4000 ~ 4999)</h3>
  *

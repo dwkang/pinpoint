@@ -373,6 +373,12 @@ public class ApplicationMapBuilder {
                 return "UNKNOWN_DATABASE";
             }
         }
+        if (spanEventType.getCategory() == ServiceTypeCategory.LLM) {
+            // empty LLM endpoint id
+            if (spanEventApplicationName == null) {
+                return "UNKNOWN_LLM";
+            }
+        }
         return spanEventApplicationName;
     }
 
