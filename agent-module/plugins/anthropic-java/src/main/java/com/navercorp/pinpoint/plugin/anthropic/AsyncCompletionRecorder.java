@@ -47,10 +47,22 @@ public final class AsyncCompletionRecorder {
     private AsyncCompletionRecorder() {
     }
 
+    /**
+     * Never throws: it runs inside the SDK's stream pipeline and future callbacks, where an exception of the agent
+     * would reach the application in place of the SDK's own.
+     */
     public static void record(AsyncContext asyncContext, Callback callback) {
         if (asyncContext == null) {
             return;
         }
+        try {
+            record0(asyncContext, callback);
+        } catch (Throwable th) {
+            logger.warn("Failed to record Anthropic completion event. Caused:{}", th.getMessage(), th);
+        }
+    }
+
+    private static void record0(AsyncContext asyncContext, Callback callback) {
         final Trace trace;
         try {
             trace = asyncContext.continueAsyncTraceObject(true);

@@ -16,17 +16,25 @@
 
 package com.navercorp.pinpoint.plugin.anthropic;
 
+import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.common.profiler.trace.TraceMetadataRegistrar;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyLocator;
 import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.common.trace.ServiceTypeLocator;
+import kotlin.jvm.functions.Function1;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
+import java.util.concurrent.CompletionException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -89,5 +97,51 @@ public class AnthropicCallTest {
 
         verify(recorder, never()).recordEndPoint(any());
         verify(recorder, never()).recordDestinationId(any());
+    }
+
+    @Test
+    public void asyncFailureEvent() {
+        final IllegalStateException failure = new IllegalStateException("boom");
+        final AsyncMessageCallback callback = new AsyncMessageCallback(null, System.nanoTime(), true,
+                new AnthropicCall("claude-sonnet-5-5", ANTHROPIC, false));
+        // a dependent stage reports the failure of the call wrapped in a CompletionException
+        callback.accept(null, new CompletionException(failure));
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+
+        callback.record(recorder);
+
+        verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(AnthropicConstants.ERROR_TYPE, IllegalStateException.class.getName());
+        verify(recorder).recordException(true, failure);
+    }
+
+    /**
+     * The agent fails while it records the completion of a stream whose event the SDK could not map: the
+     * application still gets the SDK's exception.
+     */
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public void transformFailureIsRethrownUnchanged() {
+        final AsyncContext asyncContext = mock(AsyncContext.class);
+        final Trace trace = mock(Trace.class);
+        when(asyncContext.continueAsyncTraceObject(true)).thenReturn(trace);
+        when(trace.getTraceBlock(asyncContext)).thenThrow(new IllegalStateException("agent"));
+        final AnthropicStreamState state = new AnthropicStreamState(asyncContext, System.nanoTime(), false,
+                new AnthropicCall("claude-haiku-5-5", ANTHROPIC, true));
+        final RuntimeException sdkFailure = new RuntimeException("invalid event");
+        final Function1 failing = input -> {
+            throw sdkFailure;
+        };
+        final EventObservingTransform transform = new EventObservingTransform(failing, state);
+
+        assertSame(sdkFailure, assertThrows(RuntimeException.class, () -> transform.invoke("event")));
+        assertTrue(state.isCompleted());
+    }
+
+    @Test
+    public void toSeconds() {
+        // seconds to the millisecond: the server reads gen_ai.client.operation.duration back in milliseconds
+        assertEquals(1.234d, AnthropicAttributes.toSeconds(1_234_567_890L));
+        assertEquals(0d, AnthropicAttributes.toSeconds(-5L));
     }
 }
