@@ -27,13 +27,18 @@ A stream is completed exactly once, at the first of:
 2. `finish_reason` seen for all `n` choices, when `include_usage` was not requested;
 3. `close()` on the stream (`status=closed` if the final chunk never arrived);
 4. an exception thrown by the observed (outermost) transform: the chunk's JSON mapping, or `validate()` when
-   `responseValidation=true` (`status=error`).
+   `responseValidation=true` (`status=error`);
+5. an exception that the SDK throws while it reads the stream: an I/O failure, an SSE `error` event
+   (`status=error`, with the exception and `error.type`).
 
 So completion does not depend on the caller closing the stream (`stream().forEach(...)` without
 try-with-resources is common).
 
-I/O failures and SSE `error` events are thrown by the SDK's SSE reader, upstream of the observed transform. They reach
-the caller but not the plugin (see Known limitations).
+I/O failures and SSE `error` events are thrown by the SDK's SSE reader, upstream of the observed transform, which
+never sees them. So when `stream()` is called the plugin also swaps the stream that the outermost wrapper maps (its
+captured `$this_map`) for a `FailureObservingStreamResponse`: it hands the SDK's elements on, and passes what reading
+the next one throws to the stream state before rethrowing it as it is. Only reading is observed: an exception of the
+caller's own code that consumes the stream is thrown above it, and does not fail the call.
 
 ### Recording a completion event
 
@@ -137,10 +142,11 @@ agent built in `agent-module/agent/target`.
 | stream, caller stops after 2 chunks | `status=closed`, `chunks=2` |
 | stream with `responseValidation=true`, Azure resource URL | two nested `StreamResponseKt$map$1`, the outer one observed; Azure deployment path used; destination `my-resource.openai.azure.com:8443` |
 | async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id, with the endpoint and request model |
-| SSE `error` event mid-stream | `status=closed`, `chunks=2`, no exception (known limitation) |
+| SSE `error` event mid-stream | `status=error` with the SDK's exception and `error.type`, when it is thrown; `chunks=2`; later `close()` is a no-op |
 
 `javap` on openai-java-core 3.0.0, 3.7.1, 4.0.0 and 4.114.0 confirmed that `StreamResponseKt$map$1` has
-`final kotlin.jvm.functions.Function1 $transform` and `stream()` reads it on every call; both service
+`final kotlin.jvm.functions.Function1 $transform` and `final StreamResponse $this_map`, and `stream()` reads them on
+every call; both service
 implementations have a private `clientOptions` field and the intercepted descriptors; every SDK method the plugin
 calls resolves with the same descriptor.
 
@@ -149,9 +155,10 @@ calls resolves with the same descriptor.
 * Calling the **raw-response API** (`withRawResponse().create(...)`) directly is not traced.
 * Completion events are recorded at the moment of completion. The stream/async duration is in
   `gen_ai.client.operation.duration`, not in the event's own elapsed time.
-* I/O failures and SSE `error` events mid-stream are not recorded as `status=error`. The stream is recorded as
-  `closed`, without the exception, when the caller closes the `StreamResponse`, and not at all if it is never closed
-  (closing only the `java.util.stream.Stream` returned by `stream()` does not count).
+* A stream that the caller abandons before its end without closing the `StreamResponse` is not recorded at all, and
+  neither is its call (closing only the `java.util.stream.Stream` returned by `stream()` does not count). An exception
+  of the caller's own code that consumes the stream does not fail the call: the stream is `closed` when the caller
+  closes it.
 * `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first chunk, so it
   includes any delay before the caller starts consuming.
 * The okhttp plugin still records its own `OK_HTTP_CLIENT` child event. It also propagates Pinpoint headers to the external

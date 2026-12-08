@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -327,15 +328,16 @@ public abstract class OpenAiJavaITBase {
     }
 
     /**
-     * Known limitation, pinned here: an SSE error event (and any I/O error) is thrown by the SDK's innermost SSE
-     * sequence, upstream of the observed {@code $transform}. The plugin does not see the exception; the stream is
-     * recorded as closed when the caller closes it.
+     * An SSE error event (as any I/O error) is thrown by the SDK's innermost SSE sequence, under the observed
+     * {@code $transform}. The plugin sees it on the stream that the returned wrapper maps: the call is recorded as
+     * failed, with the exception, when it is thrown and not when the caller closes the stream.
      */
     @Test
     public void createStreamingErrorEvent() throws Exception {
         final OpenAIClient client = newClient();
+        final OpenAIException error;
         try (StreamResponse<ChatCompletionChunk> stream = client.chat().completions().createStreaming(streamParams(MockOpenAiServer.MODEL_STREAM_ERROR, true))) {
-            assertThrows(OpenAIException.class, () -> stream.stream().count());
+            error = assertThrows(OpenAIException.class, () -> stream.stream().count());
         }
 
         final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
@@ -344,7 +346,9 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_STREAM_ERROR),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, MockOpenAiServer.MODEL_STREAM_ERROR)));
+                event(OPENAI_INTERNAL, STREAM_API, error, null, server.hostAndPort(), server.host(), streamCompletion("error", error, 2, MockOpenAiServer.MODEL_STREAM_ERROR,
+                        // added by the agent's exception trace (profiler.exceptiontrace.enable=true in the default profile)
+                        annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue()))));
         verifier.verifyTraceCount(0);
     }
 
@@ -380,22 +384,29 @@ public abstract class OpenAiJavaITBase {
      * event), then the stream; {@code tail} follows the response id.
      */
     private static ExpectedAnnotation[] streamCompletion(String status, int chunks, String model, ExpectedAnnotation... tail) {
-        final ExpectedAnnotation[] head = {
-                annotation(PROVIDER_NAME, PROVIDER),
-                annotation(OPERATION_NAME, OPERATION),
-                annotation(REQUEST_MODEL, model),
-                annotation(REQUEST_STREAM, true),
-                annotation(STATUS, status),
-                annotation(CHUNKS, chunks),
-                annotation(TIME_TO_FIRST_CHUNK, anyAnnotationValue()),
-                annotation(OPERATION_DURATION, anyAnnotationValue()),
-                annotation(RESPONSE_MODEL, model + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
-                annotation(RESPONSE_ID, MockOpenAiServer.STREAM_ID)
-        };
-        final ExpectedAnnotation[] all = new ExpectedAnnotation[head.length + tail.length];
-        System.arraycopy(head, 0, all, 0, head.length);
-        System.arraycopy(tail, 0, all, head.length, tail.length);
-        return all;
+        return streamCompletion(status, null, chunks, model, tail);
+    }
+
+    /**
+     * @param error the exception that failed the stream, or null
+     */
+    private static ExpectedAnnotation[] streamCompletion(String status, Throwable error, int chunks, String model, ExpectedAnnotation... tail) {
+        final List<ExpectedAnnotation> all = new ArrayList<>();
+        all.add(annotation(PROVIDER_NAME, PROVIDER));
+        all.add(annotation(OPERATION_NAME, OPERATION));
+        all.add(annotation(REQUEST_MODEL, model));
+        all.add(annotation(REQUEST_STREAM, true));
+        all.add(annotation(STATUS, status));
+        if (error != null) {
+            all.add(annotation(ERROR_TYPE, error.getClass().getName()));
+        }
+        all.add(annotation(CHUNKS, chunks));
+        all.add(annotation(TIME_TO_FIRST_CHUNK, anyAnnotationValue()));
+        all.add(annotation(OPERATION_DURATION, anyAnnotationValue()));
+        all.add(annotation(RESPONSE_MODEL, model + MockOpenAiServer.RESPONSE_MODEL_SUFFIX));
+        all.add(annotation(RESPONSE_ID, MockOpenAiServer.STREAM_ID));
+        all.addAll(Arrays.asList(tail));
+        return all.toArray(new ExpectedAnnotation[0]);
     }
 
     /**

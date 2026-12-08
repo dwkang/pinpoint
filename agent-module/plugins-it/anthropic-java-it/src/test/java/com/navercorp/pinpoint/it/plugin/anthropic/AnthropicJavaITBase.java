@@ -341,15 +341,16 @@ public abstract class AnthropicJavaITBase {
     }
 
     /**
-     * Known limitation, pinned here: an SSE error event (and any I/O error) is thrown by the SDK's innermost SSE
-     * sequence, upstream of the observed {@code $transform}. The plugin does not see the exception; the stream is
-     * recorded as closed when the caller closes it.
+     * An SSE error event (as any I/O error) is thrown by the SDK's innermost SSE sequence, under the observed
+     * {@code $transform}. The plugin sees it on the stream that the returned wrapper maps: the call is recorded as
+     * failed, with the exception, when it is thrown and not when the caller closes the stream.
      */
     @Test
     public void createStreamingErrorEvent() throws Exception {
         final AnthropicClient client = newClient();
+        final AnthropicException error;
         try (StreamResponse<RawMessageStreamEvent> stream = client.messages().createStreaming(params(MockAnthropicServer.MODEL_STREAM_ERROR))) {
-            assertThrows(AnthropicException.class, () -> stream.stream().count());
+            error = assertThrows(AnthropicException.class, () -> stream.stream().count());
         }
 
         final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
@@ -358,9 +359,11 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_STREAM_ERROR),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, false, MockAnthropicServer.MODEL_STREAM_ERROR,
+                event(ANTHROPIC_INTERNAL, STREAM_API, error, null, server.hostAndPort(), server.host(), streamCompletion("error", error, 2, false, MockAnthropicServer.MODEL_STREAM_ERROR,
                         annotation(INPUT_TOKENS, 310L),
-                        annotation(CACHE_READ_TOKENS, 100L))));
+                        annotation(CACHE_READ_TOKENS, 100L),
+                        // added by the agent's exception trace (profiler.exceptiontrace.enable=true in the default profile)
+                        annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue()))));
         verifier.verifyTraceCount(0);
     }
 
@@ -410,12 +413,22 @@ public abstract class AnthropicJavaITBase {
      * {@code firstToken}: whether a content_block_delta arrived, which sets the time to first chunk.
      */
     private static ExpectedAnnotation[] streamCompletion(String status, int events, boolean firstToken, String model, ExpectedAnnotation... tail) {
+        return streamCompletion(status, null, events, firstToken, model, tail);
+    }
+
+    /**
+     * @param error the exception that failed the stream, or null
+     */
+    private static ExpectedAnnotation[] streamCompletion(String status, Throwable error, int events, boolean firstToken, String model, ExpectedAnnotation... tail) {
         final List<ExpectedAnnotation> all = new ArrayList<>();
         all.add(annotation(PROVIDER_NAME, PROVIDER));
         all.add(annotation(OPERATION_NAME, OPERATION));
         all.add(annotation(REQUEST_MODEL, model));
         all.add(annotation(REQUEST_STREAM, true));
         all.add(annotation(STATUS, status));
+        if (error != null) {
+            all.add(annotation(ERROR_TYPE, error.getClass().getName()));
+        }
         all.add(annotation(EVENTS, events));
         if (firstToken) {
             all.add(annotation(TIME_TO_FIRST_CHUNK, anyAnnotationValue()));

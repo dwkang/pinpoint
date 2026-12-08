@@ -43,8 +43,9 @@ import java.security.ProtectionDomain;
  *   <li>sync: the top-level {@code ChatCompletionServiceImpl.create} is intercepted, which already
  *   returns the parsed ChatCompletion (the raw-response API used directly is not covered);</li>
  *   <li>async: a {@code whenComplete} callback is attached to the returned future;</li>
- *   <li>streaming: state is stored on the returned StreamResponse wrapper and its captured
- *   {@code $transform} is swapped for a chunk-observing one when {@code stream()} is called.</li>
+ *   <li>streaming: state is stored on the returned StreamResponse wrapper, and when {@code stream()} is called its
+ *   captured {@code $transform} is swapped for a chunk-observing one, and the stream it maps ({@code $this_map})
+ *   for one that observes what the SDK throws while it reads the stream.</li>
  * </ul>
  */
 public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateAware {
@@ -53,6 +54,8 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
     /** Anonymous object created by the internal extension {@code StreamResponse<T>.map(transform)} in StreamResponse.kt. */
     static final String STREAM_RESPONSE_MAP = "com.openai.core.http.StreamResponseKt$map$1";
     static final String STREAM_TRANSFORM_FIELD = "$transform";
+    /** The stream the wrapper maps: the receiver of the extension, which Kotlin captures as {@code $this_map}. */
+    static final String STREAM_SOURCE_FIELD = "$this_map";
 
     static final String CREATE_PARAMS = "com.openai.models.chat.completions.ChatCompletionCreateParams";
     static final String REQUEST_OPTIONS = "com.openai.core.RequestOptions";
@@ -130,6 +133,13 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
             target.addField(OpenAiStreamStateAccessor.class);
             target.addGetter(StreamTransformGetter.class, STREAM_TRANSFORM_FIELD);
             target.addSetter(StreamTransformSetter.class, STREAM_TRANSFORM_FIELD, true);
+            if (target.hasField(STREAM_SOURCE_FIELD)) {
+                target.addGetter(StreamSourceGetter.class, STREAM_SOURCE_FIELD);
+                target.addSetter(StreamSourceSetter.class, STREAM_SOURCE_FIELD, true);
+            } else {
+                // Layout changed: a stream that fails while it is read is recorded as closed, not as failed.
+                logger.info("{} has no {} field. OpenAI stream failure tracking disabled.", className, STREAM_SOURCE_FIELD);
+            }
 
             final InstrumentMethod stream = target.getDeclaredMethod("stream");
             if (stream != null) {
