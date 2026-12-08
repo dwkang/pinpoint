@@ -16,17 +16,25 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.common.profiler.trace.TraceMetadataRegistrar;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyLocator;
 import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.common.trace.ServiceTypeLocator;
+import kotlin.jvm.functions.Function1;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
+import java.util.concurrent.CompletionException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -89,5 +97,51 @@ public class OpenAiCallTest {
 
         verify(recorder, never()).recordEndPoint(any());
         verify(recorder, never()).recordDestinationId(any());
+    }
+
+    @Test
+    public void asyncFailureEvent() {
+        final IllegalStateException failure = new IllegalStateException("boom");
+        final AsyncChatCompletionCallback callback = new AsyncChatCompletionCallback(null, System.nanoTime(), true,
+                new OpenAiCall("gpt-4o", OPENAI, false));
+        // a dependent stage reports the failure of the call wrapped in a CompletionException
+        callback.accept(null, new CompletionException(failure));
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+
+        callback.record(recorder);
+
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(OpenAiConstants.ERROR_TYPE, IllegalStateException.class.getName());
+        verify(recorder).recordException(true, failure);
+    }
+
+    /**
+     * The agent fails while it records the completion of a stream whose chunk the SDK could not map: the
+     * application still gets the SDK's exception.
+     */
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public void transformFailureIsRethrownUnchanged() {
+        final AsyncContext asyncContext = mock(AsyncContext.class);
+        final Trace trace = mock(Trace.class);
+        when(asyncContext.continueAsyncTraceObject(true)).thenReturn(trace);
+        when(trace.getTraceBlock(asyncContext)).thenThrow(new IllegalStateException("agent"));
+        final OpenAiStreamState state = new OpenAiStreamState(asyncContext, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final RuntimeException sdkFailure = new RuntimeException("invalid chunk");
+        final Function1 failing = input -> {
+            throw sdkFailure;
+        };
+        final ChunkObservingTransform transform = new ChunkObservingTransform(failing, state);
+
+        assertSame(sdkFailure, assertThrows(RuntimeException.class, () -> transform.invoke("chunk")));
+        assertTrue(state.isCompleted());
+    }
+
+    @Test
+    public void toSeconds() {
+        // seconds to the millisecond: the server reads gen_ai.client.operation.duration back in milliseconds
+        assertEquals(1.234d, OpenAiAttributes.toSeconds(1_234_567_890L));
+        assertEquals(0d, OpenAiAttributes.toSeconds(-5L));
     }
 }
