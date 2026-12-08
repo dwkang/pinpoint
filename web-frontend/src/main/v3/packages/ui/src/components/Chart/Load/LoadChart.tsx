@@ -77,6 +77,9 @@ export const LoadChart = ({
 
     // 시리즈 데이터 생성
     const series = dataKeys.map((key, index) => ({
+      // replaceMerge 는 id 로만 기존 시리즈를 이어 쓴다. id 가 없으면 갱신마다 시리즈와 view 를 새로 만들어
+      // 등장 애니메이션을 다시 재생한다. 이름으로 주면 기존 슬롯 위치로 붙어 스택 순서가 섞이므로 순서로 준다.
+      id: `slot-${index}`,
       name: key,
       type: 'line' as const,
       // 데이터 값이 0임에도 stacked area chart 에 표현되는 버그가 있어 0인 값은 아예 그려지지 않도록
