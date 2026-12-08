@@ -10,8 +10,8 @@ export interface TransactionListFetcherProps extends TransactionListTableProps {
 }
 
 export const TransactionListFetcher = ({ params, ...props }: TransactionListFetcherProps) => {
-  const { application, dragInfo } = useTransactionSearchParameters();
-  const { data } = useGetHeatmapDrag({ application, dragInfo, x2: params?.x2 });
+  const { application, dragInfo, isLlmNode } = useTransactionSearchParameters();
+  const { data } = useGetHeatmapDrag({ application, dragInfo, x2: params?.x2, isLlmNode });
   const [transactionListData, setTransactionListDataAtom] = useAtom(transactionListDatasAtom);
 
   React.useEffect(() => {

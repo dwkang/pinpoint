@@ -158,6 +158,38 @@ describe('Test transaction helper utils', () => {
       expect(result).toBe('trace-123span-456undefined');
     });
 
+    // the rows of an LLM node are its calls: one span can call the same model more than once
+    test('should tell apart the calls of one span to one model when the rows are LLM calls', () => {
+      const first = {
+        traceId: 'trace-123',
+        spanId: 'span-456',
+        application: 'gpt-4o',
+        startTime: 1000,
+      };
+      const second = { ...first, startTime: 2000 };
+
+      expect(getTransactionTableUniqueKey(first, true)).not.toBe(
+        getTransactionTableUniqueKey(second, true),
+      );
+      // the row selected in the URL carries the model as its path, and its start
+      expect(
+        getTransactionTableUniqueKey(
+          { traceId: 'trace-123', spanId: 'span-456', path: 'gpt-4o', startTime: 2000 },
+          true,
+        ),
+      ).toBe(getTransactionTableUniqueKey(second, true));
+    });
+
+    test('should keep the key of the other rows without their start', () => {
+      const transaction = {
+        traceId: 'trace-123',
+        spanId: 'span-456',
+        application: 'app-name',
+        startTime: 1000,
+      };
+      expect(getTransactionTableUniqueKey(transaction)).toBe('trace-123span-456app-name');
+    });
+
     test('Handle empty object', () => {
       const transaction = {};
       const result = getTransactionTableUniqueKey(transaction);

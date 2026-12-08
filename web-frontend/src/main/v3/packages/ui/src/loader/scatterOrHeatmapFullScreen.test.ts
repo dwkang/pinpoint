@@ -60,6 +60,22 @@ describe('scatterOrHeatmapFullScreenLoader', () => {
     expect(result.__isRedirect).toBe(true);
   });
 
+  // LLM 노드의 확대 화면은 `nodeCategory=LLM`으로 llmStat API를 고른다. 날짜를 고치는
+  // 리다이렉트가 그것을 떨어뜨리면 같은 노드를 SERVER API로 조회한다.
+  test('keeps nodeCategory=LLM in the redirect destination', async () => {
+    const invalidRange = 'from=2020-01-01-00-00-00&to=2023-11-10-15-00-00';
+    const llm = (await scatterOrHeatmapFullScreenLoader(
+      makeArgs(`http://localhost${BASE}?${invalidRange}&nodeCategory=LLM`, { application: APP }),
+    )) as unknown as { __isRedirect: boolean; url: string };
+    const server = (await scatterOrHeatmapFullScreenLoader(
+      makeArgs(`http://localhost${BASE}?${invalidRange}`, { application: APP }),
+    )) as unknown as { __isRedirect: boolean; url: string };
+
+    expect(llm.__isRedirect).toBe(true);
+    expect(new URL(llm.url, 'http://localhost').searchParams.get('nodeCategory')).toBe('LLM');
+    expect(server.url).not.toContain('nodeCategory');
+  });
+
   // 확대 버튼은 새 탭을 여는데, 그 화면도 같은 service로 조회해야 한다. 날짜를 고치는
   // 리다이렉트가 serviceName 세그먼트를 떨어뜨리면 그 순간 전역 선택값으로 폴백한다.
   test('keeps the service name segment in the redirect destination', async () => {

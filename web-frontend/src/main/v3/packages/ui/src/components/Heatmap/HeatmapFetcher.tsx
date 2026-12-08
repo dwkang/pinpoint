@@ -19,6 +19,7 @@ import {
 import {
   convertParamsToQueryString,
   getHeatmapFullScreenPath,
+  getNodeCategoryQueryString,
   getTransactionListPath,
   getTransactionListQueryString,
   toBasicISOString,
@@ -36,6 +37,11 @@ export interface HeatmapFetcherProps {
    * 고른 경우). 넘기지 않으면 화면의 service로 조회한다.
    */
   serviceName?: string;
+  /**
+   * 서버맵의 LLM 노드다. llmStat API로 조회하고, 여는 화면에 `nodeCategory=LLM`을 싣는다.
+   * 설정(Y축 등)은 스캐터처럼 SERVER 노드와 같은 것을 쓴다.
+   */
+  isLlmNode?: boolean;
 }
 
 // 조회한 데이터를 HeatmapChartCore 로 그린다. 설정은 저장소에, 확대·드래그는 URL로 새 창을 연다.
@@ -44,6 +50,7 @@ export const HeatmapFetcher = ({
   agentId,
   toolbarOption,
   serviceName,
+  isLlmNode,
 }: HeatmapFetcherProps) => {
   const { t } = useTranslation();
   const { dateRange, searchParameters } = useServerMapSearchParameters();
@@ -61,7 +68,7 @@ export const HeatmapFetcher = ({
     maxElapsedTime: Number(setting?.yMax) || DefaultAxisY[1],
     agentId: agentId,
   };
-  const { data, isLoading, error } = useGetHeatmapAppData(parameters, serviceName);
+  const { data, isLoading, error } = useGetHeatmapAppData(parameters, serviceName, isLlmNode);
 
   const handleExpand = () => {
     window.open(
@@ -72,7 +79,7 @@ export const HeatmapFetcher = ({
       )}?${convertParamsToQueryString({
         from: searchParameters.from,
         to: searchParameters.to,
-      })}`,
+      })}${getNodeCategoryQueryString(isLlmNode)}`,
       '_blank',
     );
   };
@@ -86,7 +93,7 @@ export const HeatmapFetcher = ({
       )}&${getTransactionListQueryString({
         ...area,
         checkedLegends,
-      })}`,
+      })}${getNodeCategoryQueryString(isLlmNode)}`,
     );
   };
 

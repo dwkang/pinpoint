@@ -13,6 +13,8 @@ export interface Configuration {
   showOtlpMetric: boolean;
   showInspector: boolean;
   showHeatmap: boolean;
+  /** the llmStat module is on (NAVER build): the charts of an LLM node of the server map read its API */
+  showLlmStat?: boolean;
   openSource: boolean;
   userId?: string;
   alarmChannelMemberCheck?: boolean;

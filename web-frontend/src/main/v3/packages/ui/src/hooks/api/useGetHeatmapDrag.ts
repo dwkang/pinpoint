@@ -3,9 +3,16 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { queryFn } from './reactQueryHelper';
 import { convertParamsToQueryString } from '@pinpoint-fe/ui/src/utils';
 
-const getQueryString = (queryParams: Partial<HeatmapDrag.Parameters>) => {
+const getQueryString = (queryParams: Partial<HeatmapDrag.Parameters>, isLlmNode?: boolean) => {
   if (queryParams.application) {
-    return '?' + convertParamsToQueryString(queryParams);
+    // an LLM node is the destination of its calls: the llmStat API names it destinationId
+    const { application, ...params } = queryParams;
+    return (
+      '?' +
+      convertParamsToQueryString(
+        isLlmNode ? { ...params, destinationId: application } : queryParams,
+      )
+    );
   }
   return '';
 };
@@ -24,9 +31,16 @@ export interface UseGetHeatmapDragProps {
   dragInfo?: HeatmapDragInfo | null;
   /** 지정하면 dragInfo.x2 대신 쓴다(목록을 이어서 불러올 때 마지막 시각). */
   x2?: number;
+  /** application이 서버맵의 LLM 노드다. 그 호출을 llmStat API(`LLM_NODE_DRAG`)에서 읽는다. */
+  isLlmNode?: boolean;
 }
 
-export const useGetHeatmapDrag = ({ application, dragInfo, x2 }: UseGetHeatmapDragProps) => {
+export const useGetHeatmapDrag = ({
+  application,
+  dragInfo,
+  x2,
+  isLlmNode,
+}: UseGetHeatmapDragProps) => {
   const queryParams = {
     x1: dragInfo?.x1,
     x2: x2 || dragInfo?.x2,
@@ -42,10 +56,11 @@ export const useGetHeatmapDrag = ({ application, dragInfo, x2 }: UseGetHeatmapDr
           : true
         : undefined,
   };
-  const queryString = getQueryString(queryParams);
+  const queryString = getQueryString(queryParams, isLlmNode);
+  const endpoint = isLlmNode ? END_POINTS.LLM_NODE_DRAG : END_POINTS.HEATMAP_DRAG;
 
   return useSuspenseQuery<HeatmapDrag.Response | null>({
-    queryKey: [END_POINTS.HEATMAP_DRAG, queryString],
-    queryFn: queryString ? queryFn(`${END_POINTS.HEATMAP_DRAG}${queryString}`) : async () => null,
+    queryKey: [endpoint, queryString],
+    queryFn: queryString ? queryFn(`${endpoint}${queryString}`) : async () => null,
   });
 };

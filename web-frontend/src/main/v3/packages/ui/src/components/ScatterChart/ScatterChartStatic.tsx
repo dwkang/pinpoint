@@ -1,10 +1,11 @@
 import React from 'react';
 import { ScatterDataType } from '@pinpoint-fe/scatter-chart';
 import {
-  getScatterFullScreenPath,
   convertParamsToQueryString,
-  getTransactionListQueryString,
+  getNodeCategoryQueryString,
+  getScatterFullScreenPath,
   getTransactionListPath,
+  getTransactionListQueryString,
 } from '@pinpoint-fe/ui/src/utils';
 import {
   ApplicationType,
@@ -38,6 +39,8 @@ export interface ScatterChartStaticProps extends Pick<
    * 고른 경우). 넘기지 않으면 화면의 service로 조회한다.
    */
   serviceName?: string;
+  /** 서버맵의 LLM 노드다. 여는 화면에 `nodeCategory=LLM`을 싣는다. */
+  isLlmNode?: boolean;
 }
 
 export const ScatterChartStatic = ({
@@ -46,6 +49,7 @@ export const ScatterChartStatic = ({
   range,
   selectedAgentId,
   serviceName,
+  isLlmNode,
   ...props
 }: ScatterChartStaticProps) => {
   const { searchParameters } = useServerMapSearchParameters();
@@ -115,7 +119,7 @@ export const ScatterChartStatic = ({
                 from: formatInTimeZone(range[0], timezone, SEARCH_PARAMETER_DATE_FORMAT),
                 to: formatInTimeZone(range[1], timezone, SEARCH_PARAMETER_DATE_FORMAT),
                 agentId: selectedAgentId === SCATTER_DATA_TOTAL_KEY ? undefined : selectedAgentId,
-              })}`,
+              })}${getNodeCategoryQueryString(isLlmNode)}`,
             );
           },
         },
@@ -134,7 +138,7 @@ export const ScatterChartStatic = ({
               ...data,
               checkedLegends,
               agentId: selectedAgentId === SCATTER_DATA_TOTAL_KEY ? '' : selectedAgentId,
-            })}`,
+            })}${getNodeCategoryQueryString(isLlmNode)}`,
           );
         }
       }}

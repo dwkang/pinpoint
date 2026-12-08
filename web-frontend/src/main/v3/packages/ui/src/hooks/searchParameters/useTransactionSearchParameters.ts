@@ -1,4 +1,9 @@
-import { getApplicationTypeAndName, getServiceNameFromPath } from '@pinpoint-fe/ui/src/utils';
+import {
+  getApplicationTypeAndName,
+  getServiceNameFromPath,
+  isLlmNodeCategory,
+  NODE_CATEGORY_QUERY,
+} from '@pinpoint-fe/ui/src/utils';
 import { useSearchParameters } from './useSearchParameters';
 import { getDateRange } from './utils';
 
@@ -40,5 +45,7 @@ export const useTransactionSearchParameters = () => {
     dragInfo: parseDragInfo,
     transactionInfo: parsedTransactionInfo,
     traceInfo,
+    /** 서버맵의 LLM 노드에서 열린 목록이다: 행은 그 노드의 LLM 호출이다(`nodeCategory=LLM`). */
+    isLlmNode: isLlmNodeCategory(props.searchParameters?.[NODE_CATEGORY_QUERY]),
   };
 };

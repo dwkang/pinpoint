@@ -3,6 +3,7 @@ import { SCATTER_DATA_TOTAL_KEY, BASE_PATH } from '@pinpoint-fe/ui/src/constants
 import { CurrentTarget } from '@pinpoint-fe/ui/src/atoms';
 import {
   convertParamsToQueryString,
+  getNodeCategoryQueryString,
   getScatterFullScreenPath,
   getTransactionListPath,
   getTransactionListQueryString,
@@ -26,6 +27,8 @@ export interface ScatterChartFetcherProps {
    * 고른 경우). 넘기지 않으면 화면의 service로 조회한다.
    */
   serviceName?: string;
+  /** 서버맵의 LLM 노드다. llmStat API로 조회하고, 여는 화면에 `nodeCategory=LLM`을 싣는다. */
+  isLlmNode?: boolean;
 }
 
 export const ScatterChartFetcher = ({
@@ -33,6 +36,7 @@ export const ScatterChartFetcher = ({
   agentId = SCATTER_DATA_TOTAL_KEY,
   toolbarOption,
   serviceName,
+  isLlmNode,
 }: ScatterChartFetcherProps) => {
   const scatterRef = React.useRef<ScatterChartHandle>(null);
   const { dateRange, searchParameters } = useServerMapSearchParameters();
@@ -49,6 +53,7 @@ export const ScatterChartFetcher = ({
     node,
     dateRange,
     requestServiceName,
+    isLlmNode,
   );
   const [scatterData, setScatterData] = useAtom(scatterDataAtom);
 
@@ -110,7 +115,7 @@ export const ScatterChartFetcher = ({
               )}?${convertParamsToQueryString({
                 from: searchParameters.from,
                 to: searchParameters.to,
-              })}`,
+              })}${getNodeCategoryQueryString(isLlmNode)}`,
               '_blank',
             );
           },
@@ -127,7 +132,7 @@ export const ScatterChartFetcher = ({
             ...data,
             checkedLegends,
             agentId: agentId === SCATTER_DATA_TOTAL_KEY ? '' : agentId,
-          })}`,
+          })}${getNodeCategoryQueryString(isLlmNode)}`,
         );
       }}
     />

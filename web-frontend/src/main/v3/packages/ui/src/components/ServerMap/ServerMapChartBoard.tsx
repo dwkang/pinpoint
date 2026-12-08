@@ -20,6 +20,7 @@ import {
 } from '@pinpoint-fe/ui/src/components';
 import { GetServerMap } from '@pinpoint-fe/ui/src/constants';
 import {
+  useConfiguration,
   useExperimentals,
   useServerMapSearchParameters,
   useRequestService,
@@ -40,6 +41,8 @@ import {
   getSelectedTargetApplication,
   getServerImagePath,
   getUnknownNodeBaseApplication,
+  isLlmNodeCategory,
+  shouldHideNodeCharts,
 } from '@pinpoint-fe/ui/src/utils';
 import { cn } from '@pinpoint-fe/ui/src/lib';
 import { RxChevronRight } from 'react-icons/rx';
@@ -87,6 +90,7 @@ export const ServerMapChartsBoardFetcher = ({
 }: ServerMapChartsBoardFetcherProps) => {
   const { t } = useTranslation();
   const experimentalOption = useExperimentals();
+  const configuration = useConfiguration();
   const { application, dateRange, queryOption, pathname } = useServerMapSearchParameters();
 
   const chartType = useAtomValue(serverMapChartTypeAtom);
@@ -213,13 +217,15 @@ export const ServerMapChartsBoardFetcher = ({
     });
   };
 
+  // SERVER 노드, 그리고 llmStat API가 있으면(`showLlmStat`) LLM 노드의 스캐터·히트맵을 그린다.
   const shouldHideScatter = React.useCallback(() => {
-    return (
-      currentTargetData &&
-      (currentTargetData as GetServerMap.NodeData)?.nodeCategory !==
-        GetServerMap.NodeCategory.SERVER
+    return shouldHideNodeCharts(
+      currentTargetData as GetServerMap.NodeData | undefined,
+      configuration?.showLlmStat,
     );
-  }, [currentTargetData]);
+  }, [currentTargetData, configuration?.showLlmStat]);
+  // LLM 노드의 차트는 llmStat API로 조회한다
+  const isLlmNode = isLlmNodeCategory((currentTargetData as GetServerMap.NodeData)?.nodeCategory);
 
   const [timestamp, setTimestamp] = React.useState(data?.timestamp);
   React.useEffect(() => {
@@ -350,17 +356,20 @@ export const ServerMapChartsBoardFetcher = ({
                         <ApdexScore
                           nodeData={(currentTargetData as GetServerMap.NodeData) || application}
                           serviceName={targetServiceName}
+                          isLlmNode={isLlmNode}
                         />
                       </div>
                       {chartType === 'scatter' ? (
                         <ScatterChart
                           node={(serverMapCurrentTarget || application) as CurrentTarget}
                           serviceName={targetServiceName}
+                          isLlmNode={isLlmNode}
                         />
                       ) : (
                         <Heatmap
                           nodeData={(currentTargetData as GetServerMap.NodeData) || application}
                           serviceName={targetServiceName}
+                          isLlmNode={isLlmNode}
                         />
                       )}
                     </div>
@@ -426,6 +435,7 @@ export const ServerMapChartsBoardFetcher = ({
                         nodeData={currentTargetData as GetServerMap.NodeData}
                         agentId={currentServer?.agentId}
                         serviceName={targetServiceName}
+                        isLlmNode={isLlmNode}
                       />
                     )}
                   </div>
@@ -437,6 +447,7 @@ export const ServerMapChartsBoardFetcher = ({
                     range={[dateRange.from.getTime(), dateRange.to.getTime()]}
                     selectedAgentId={currentServer?.agentId || ''}
                     serviceName={targetServiceName}
+                    isLlmNode={isLlmNode}
                   />
                   {isScatterDataOutdated && (
                     <div className="absolute top-0 left-0 z-chart-overlay flex flex-col items-center justify-center w-full h-[calc(100%+48px)] bg-background/50 text-center">
