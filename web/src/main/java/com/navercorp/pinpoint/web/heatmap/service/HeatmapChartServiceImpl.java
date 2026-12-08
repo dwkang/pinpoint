@@ -49,9 +49,6 @@ public class HeatmapChartServiceImpl implements HeatmapChartService {
     private static final String RESULT_SUCCESS = "suc";
     private static final String RESULT_FAIL = "fal";
 
-    private static final int YAXIS_CELL_MAXCOUNT = 50;
-    private static final int MIN_INTERVAL_FOR_ELAPSED_TIME = 200;
-
     private final HeatmapChartDao heatmapChartDao;
     private final String applicationTableName;
     private final String agentTableName;
@@ -66,7 +63,7 @@ public class HeatmapChartServiceImpl implements HeatmapChartService {
 
     @Override
     public HeatMapData getHeatmapAppData(String serviceName, String applicationName, TimeWindow timeWindow, int minElapsedTime, int maxElapsedTime) {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = createElapsedTimeBucketInfo(minElapsedTime, maxElapsedTime);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(minElapsedTime, maxElapsedTime);
         String sortKeyPrefix = serviceName + "#" +applicationName;
         HeatmapSearchKey heatmapSearchKey = new HeatmapSearchKey(applicationTableName,
                                                                  sortKeyPrefix + POSTFIX_SORT_KEY_SUCCESS,
@@ -93,7 +90,7 @@ public class HeatmapChartServiceImpl implements HeatmapChartService {
 
     @Override
     public HeatMapData getHeatmapDataFromAgentTable(String serviceName, String applicationName, String agentId, TimeWindow timeWindow, int minElapsedTime, int maxElapsedTime) {
-        ElapsedTimeBucketInfo bucketInfo = createElapsedTimeBucketInfo(minElapsedTime, maxElapsedTime);
+        ElapsedTimeBucketInfo bucketInfo = ElapsedTimeBucketInfo.of(minElapsedTime, maxElapsedTime);
         HeatmapAgentSearchKey searchKey = new HeatmapAgentSearchKey(agentTableName, serviceName, applicationName, agentId,
                 timeWindow, bucketInfo);
         List<HeatmapResultCell> resultCells = heatmapChartDao.getHeatmapDataFromAgentTable(searchKey);
@@ -118,38 +115,4 @@ public class HeatmapChartServiceImpl implements HeatmapChartService {
         return timeSeriesBuilder.createHeatMapData();
     }
 
-    protected ElapsedTimeBucketInfo createElapsedTimeBucketInfo(int minElapsedTime, int maxElapsedTime) {
-        int timeInterval = calculateTimeInterval(minElapsedTime, maxElapsedTime);
-
-        List<Integer> bucketList = new ArrayList<Integer>();
-
-        int value;
-        if (minElapsedTime == 0) {
-            value = timeInterval;
-        } else {
-            value = minElapsedTime;
-        }
-
-        while (value < maxElapsedTime) {
-            bucketList.add(value);
-            value += timeInterval;
-        }
-
-        bucketList.add(maxElapsedTime);
-
-        return new ElapsedTimeBucketInfo(bucketList, timeInterval);
-    }
-
-    protected int calculateTimeInterval(int minElapsedTime, int maxElapsedTime) {
-        int range = maxElapsedTime - minElapsedTime;
-        if (range <= (YAXIS_CELL_MAXCOUNT * MIN_INTERVAL_FOR_ELAPSED_TIME)) {
-            return MIN_INTERVAL_FOR_ELAPSED_TIME;
-        }
-
-        if (minElapsedTime == 0) {
-            return range / (YAXIS_CELL_MAXCOUNT);
-        } else {
-            return range / (YAXIS_CELL_MAXCOUNT - 1);
-        }
-    }
 }

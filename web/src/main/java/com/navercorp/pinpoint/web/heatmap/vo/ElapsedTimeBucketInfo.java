@@ -16,6 +16,7 @@
 
 package com.navercorp.pinpoint.web.heatmap.vo;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -23,6 +24,45 @@ import java.util.Objects;
  * @author minwoo-jung
  */
 public record ElapsedTimeBucketInfo(int min, int max, int timeInterval, List<Integer> bucketList) {
+
+    private static final int YAXIS_CELL_MAXCOUNT = 50;
+    private static final int MIN_INTERVAL_FOR_ELAPSED_TIME = 200;
+
+    // the rows of a heatmap between the two elapsed times: each bucket is the upper bound of its row
+    public static ElapsedTimeBucketInfo of(int minElapsedTime, int maxElapsedTime) {
+        int timeInterval = calculateTimeInterval(minElapsedTime, maxElapsedTime);
+
+        List<Integer> bucketList = new ArrayList<Integer>();
+
+        int value;
+        if (minElapsedTime == 0) {
+            value = timeInterval;
+        } else {
+            value = minElapsedTime;
+        }
+
+        while (value < maxElapsedTime) {
+            bucketList.add(value);
+            value += timeInterval;
+        }
+
+        bucketList.add(maxElapsedTime);
+
+        return new ElapsedTimeBucketInfo(bucketList, timeInterval);
+    }
+
+    private static int calculateTimeInterval(int minElapsedTime, int maxElapsedTime) {
+        int range = maxElapsedTime - minElapsedTime;
+        if (range <= (YAXIS_CELL_MAXCOUNT * MIN_INTERVAL_FOR_ELAPSED_TIME)) {
+            return MIN_INTERVAL_FOR_ELAPSED_TIME;
+        }
+
+        if (minElapsedTime == 0) {
+            return range / (YAXIS_CELL_MAXCOUNT);
+        } else {
+            return range / (YAXIS_CELL_MAXCOUNT - 1);
+        }
+    }
 
     public ElapsedTimeBucketInfo(List<Integer> bucketList, int timeInterval) {
         this(bucketList.get(0), bucketList.get(bucketList.size() - 1), timeInterval, Objects.requireNonNull(bucketList, "bucketList"));
