@@ -38,6 +38,7 @@ import com.navercorp.pinpoint.otlp.trace.collector.mapper.message.RocketMQAttrib
 import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
 import io.opentelemetry.proto.common.v1.InstrumentationScope;
 import io.opentelemetry.proto.trace.v1.Span;
+import io.opentelemetry.proto.trace.v1.Status;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -224,11 +225,12 @@ public class OtlpTraceSpanEventMapper {
             spanEventBo.addAnnotation(AnnotationBo.of(OtlpTraceConstants.ANNOTATION_KEY_GRPC_STATUS, grpcStatus.name()));
             consumedKeys.add(grpcStatus.sourceKey());
         }
-        // GenAI (LLM call) → gen_ai.model (409) / gen_ai.usage (410) annotations. Claude Code
-        // carries these on kind=0 child spans (claude_code.llm_request), so the SpanEvent path
+        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record. Claude
+        // Code carries these on INTERNAL child spans (claude_code.llm_request), so the SpanEvent path
         // is the primary consumer; the root-span path is wired symmetrically for SDKs that
         // emit an LLM call as a root/local-root span.
-        OtlpGenAiRecorder.record(spanEventBo::addAnnotation, attributes, consumedKeys);
+        OtlpGenAiRecorder.record(spanEventBo::addAnnotation, attributes,
+                Status.StatusCode.STATUS_CODE_ERROR.getNumber() == span.getStatus().getCodeValue(), consumedKeys);
         // attributes
         if (!attributes.isEmpty()) {
             final Predicate<String> attributeFilter = OtlpTraceConstants.FILTERED_ATTRIBUTE_KEY.or(consumedKeys::contains);

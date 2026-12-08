@@ -19,6 +19,10 @@ package com.navercorp.pinpoint.otlp.trace.collector.mapper;
 import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValue;
+import com.navercorp.pinpoint.common.trace.attribute.AttributeValueArray;
+import com.navercorp.pinpoint.common.trace.attribute.AttributeValueDouble;
+import com.navercorp.pinpoint.common.trace.attribute.AttributeValueLong;
+import com.navercorp.pinpoint.common.trace.attribute.AttributeValueString;
 import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
 
 import java.util.Map;
@@ -27,89 +31,60 @@ import java.util.StringJoiner;
 import java.util.function.Consumer;
 
 /**
- * Promotes the GenAI (LLM call) semconv attributes of a span to first-class annotations,
- * so the model and token usage are readable on the call-tree row without opening the raw
- * attribute list.
+ * Records the GenAI (LLM call) semconv attributes of a span as the structured gen_ai.* annotations
+ * the LLM SDK plugins (openai-java, anthropic-java) record, so the server map, the filtered map and
+ * the LLM statistics read an OTel LLM call with the same rule as a plugin's
+ * ({@code LlmCallCompletion}: gen_ai.provider.name marks the event that completes the call).
  *
  * <ul>
- *   <li>{@code gen_ai.model} (409): {@code gen_ai.response.model} — the model that actually
- *       served the call, which may differ from the requested alias — over
- *       {@code gen_ai.request.model}.</li>
- *   <li>{@code gen_ai.usage} (410): a composed summary such as
- *       {@code "in:1200 out:340 cache_r:5000 cache_w:0"}. Only the parts present on the span
- *       are included; when no token attribute is present the annotation is omitted entirely.
- *       When only {@code gen_ai.usage.total_tokens} is present (neither the input nor the
- *       output half resolved) the summary degrades to {@code "tot:410"}.</li>
- *   <li>{@code gen_ai.ttft} (411): time to first token, e.g. {@code "2659 ms"} — the streaming
- *       latency half of the span duration (the rest is token generation). Sourced from the bare
- *       {@code ttft_ms} key; OTel semconv defines TTFT only as a metric, not a span attribute.</li>
+ *   <li>412 gen_ai.provider.name: {@code gen_ai.provider.name}, then the deprecated
+ *       {@code gen_ai.system} it replaced (Claude Code emits only the latter).</li>
+ *   <li>413 gen_ai.operation.name, 421 gen_ai.request.model, 422 gen_ai.response.model: as is.</li>
+ *   <li>423 / 424 / 415 / 416 tokens (Long): the current semconv key, then the pre-rename semconv key
+ *       ({@code prompt_tokens} / {@code completion_tokens}), then the bare key of Claude Code
+ *       ({@code input_tokens} / {@code output_tokens} / {@code cache_read_tokens} /
+ *       {@code cache_creation_tokens}). 423 follows the semconv meaning, input tokens including
+ *       the cached ones: a bare {@code input_tokens} excludes them (Anthropic API semantics), so
+ *       the resolved cache parts are added to it. The raw attributes keep the original values.</li>
+ *   <li>425 gen_ai.response.finish_reasons: the string[] joined with commas, as the plugins record it.</li>
+ *   <li>417 gen_ai.response.time_to_first_chunk (Double, seconds): the semconv attribute, then the
+ *       bare {@code ttft_ms} of Claude Code converted from milliseconds.</li>
+ *   <li>419 gen_ai.status: {@code "error"} when the span status is ERROR, else {@code "completed"}:
+ *       an exported span has ended.</li>
+ *   <li>420 error.type: as is.</li>
  * </ul>
  *
- * <p>Each token part resolves through a key ladder, mirroring {@link OtlpGrpcStatusResolver}:
- * the current semconv key ({@code gen_ai.usage.input_tokens} / {@code ...output_tokens}), then
- * the pre-rename semconv key ({@code ...prompt_tokens} / {@code ...completion_tokens}), then the
- * bare nonstandard key emitted by Claude Code ({@code input_tokens} / {@code output_tokens}).
- * The cache pair resolves the same way: the GenAI semconv key
- * ({@code gen_ai.usage.cache_read.input_tokens} / {@code gen_ai.usage.cache_write.input_tokens}),
- * then the bare Claude Code key ({@code cache_read_tokens} / {@code cache_creation_tokens}).</p>
+ * <p>Nothing is recorded on a span without a {@code gen_ai.}-prefixed attribute: the bare keys are
+ * short, generic names a non-LLM instrumentation could use, and the status and error.type describe
+ * an LLM call only on a GenAI span. Agent and tool spans (invoke_agent, execute_tool) carry GenAI
+ * attributes too and get these annotations, but every reader of an LLM call first checks that the
+ * event's ServiceType is an LLM one, so they add no link or call.</p>
  *
- * <p>The {@code in} part always follows the semconv meaning — input tokens <em>including</em> the
- * cached ones ({@code cache_r} / {@code cache_w} are subsets of it). The bare Claude Code
- * {@code input_tokens} follows the Anthropic API instead, where the cached tokens are reported
- * separately and excluded from {@code input_tokens}; when the input resolved from that bare key,
- * the resolved cache parts are added to it so the usage line reads the same regardless of the
- * emitting SDK. The raw attributes keep the original values.</p>
+ * <p>Only the key actually consumed is added to {@code consumedKeys} (and thereby excluded from the
+ * raw attribute list); a non-promoted variant — e.g. a total_tokens, a bare key next to its semconv
+ * key, or a token carried as a string — survives as a raw attribute.</p>
  *
- * <p>Bare keys are short, generic names ({@code input_tokens}, {@code ttft_ms}) that a non-LLM
- * instrumentation could coincidentally use, so the bare ladder steps apply only when the span
- * carries GenAI context — any {@code gen_ai.}-prefixed attribute. The namespaced semconv keys
- * are their own proof of context and resolve unconditionally. (Claude Code always carries
- * {@code gen_ai.system}, so its bare-token spans keep resolving.)</p>
- *
- * <p>Only the key actually consumed by a promotion is added to {@code consumedKeys} (and thereby
- * excluded from the raw attribute list); a non-promoted variant — e.g. a request.model that lost
- * to response.model, a total next to a resolved input/output, or a token carried as a string
- * value — survives as a raw attribute.</p>
+ * <p>The composed gen_ai.model / gen_ai.usage / gen_ai.ttft (409~411) recorded before are not
+ * recorded any more: their values are these keys, and a call tree would show each of them twice.</p>
  */
 public final class OtlpGenAiRecorder {
 
+    static final String STATUS_COMPLETED = "completed";
+    static final String STATUS_ERROR = "error";
+
     private static final String GEN_AI_KEY_PREFIX = "gen_ai.";
 
-    private static final String[] MODEL_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL,
-            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL,
+    private static final String[] PROVIDER_KEYS = {
+            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_PROVIDER_NAME,
+            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_SYSTEM,
     };
     private static final String[] INPUT_SEMCONV_KEYS = {
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_INPUT_TOKENS,
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_PROMPT_TOKENS,
     };
-    private static final String[] INPUT_BARE_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_INPUT_TOKENS,
-    };
     private static final String[] OUTPUT_SEMCONV_KEYS = {
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_OUTPUT_TOKENS,
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_COMPLETION_TOKENS,
-    };
-    private static final String[] OUTPUT_BARE_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_OUTPUT_TOKENS,
-    };
-    private static final String[] TOTAL_SEMCONV_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_TOTAL_TOKENS,
-    };
-    private static final String[] CACHE_READ_SEMCONV_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-    };
-    private static final String[] CACHE_READ_BARE_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_READ_TOKENS,
-    };
-    private static final String[] CACHE_WRITE_SEMCONV_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
-    };
-    private static final String[] CACHE_WRITE_BARE_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS,
-    };
-    private static final String[] TTFT_BARE_KEYS = {
-            OtlpTraceConstants.ATTRIBUTE_KEY_TTFT_MS,
     };
 
     private static final long ABSENT = -1;
@@ -118,30 +93,50 @@ public final class OtlpGenAiRecorder {
     }
 
     /**
-     * Records the gen_ai.model / gen_ai.usage / gen_ai.ttft annotations when the corresponding
-     * attributes are present; a span without GenAI attributes is a no-op.
+     * Records the structured gen_ai.* annotations of the attributes present; a span without GenAI
+     * attributes is a no-op.
+     *
+     * @param error whether the span status is ERROR
      */
-    public static void record(Consumer<AnnotationBo> sink, Map<String, AttributeValue> attributes, Set<String> consumedKeys) {
-        final String model = firstString(attributes, consumedKeys, MODEL_KEYS);
-        if (model != null) {
-            sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_MODEL.getCode(), model));
+    public static void record(Consumer<AnnotationBo> sink, Map<String, AttributeValue> attributes,
+                              boolean error, Set<String> consumedKeys) {
+        if (!hasGenAiContext(attributes)) {
+            return;
         }
-        final boolean genAiContext = hasGenAiContext(attributes);
-        final String usage = composeUsage(attributes, consumedKeys, genAiContext);
-        if (usage != null) {
-            sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_USAGE.getCode(), usage));
+        recordString(sink, AnnotationKey.GEN_AI_PROVIDER_NAME, attributes, consumedKeys, PROVIDER_KEYS);
+        recordString(sink, AnnotationKey.GEN_AI_OPERATION_NAME, attributes, consumedKeys,
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME);
+        recordString(sink, AnnotationKey.GEN_AI_REQUEST_MODEL, attributes, consumedKeys,
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL);
+        recordString(sink, AnnotationKey.GEN_AI_RESPONSE_MODEL, attributes, consumedKeys,
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL);
+
+        final Token input = resolveToken(attributes, consumedKeys, INPUT_SEMCONV_KEYS, OtlpTraceConstants.ATTRIBUTE_KEY_INPUT_TOKENS);
+        final Token output = resolveToken(attributes, consumedKeys, OUTPUT_SEMCONV_KEYS, OtlpTraceConstants.ATTRIBUTE_KEY_OUTPUT_TOKENS);
+        final Token cacheRead = resolveToken(attributes, consumedKeys,
+                new String[]{OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS},
+                OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_READ_TOKENS);
+        final Token cacheWrite = resolveToken(attributes, consumedKeys,
+                new String[]{OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS},
+                OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS);
+        recordLong(sink, AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS, normalizeInput(input, cacheRead, cacheWrite));
+        recordLong(sink, AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS, output.value());
+        recordLong(sink, AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheRead.value());
+        recordLong(sink, AnnotationKey.GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS, cacheWrite.value());
+
+        final String finishReasons = finishReasons(attributes, consumedKeys);
+        if (finishReasons != null) {
+            sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS.getCode(), finishReasons));
         }
-        // Kept out of the usage line: usage is the token namespace and a time value inside it
-        // would read as a token count.
-        if (genAiContext) {
-            final long ttftMillis = firstLong(attributes, consumedKeys, TTFT_BARE_KEYS);
-            if (ttftMillis != ABSENT) {
-                sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_TTFT.getCode(), ttftMillis + " ms"));
-            }
+        final Double timeToFirstChunk = timeToFirstChunkSeconds(attributes, consumedKeys);
+        if (timeToFirstChunk != null) {
+            sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK.getCode(), timeToFirstChunk));
         }
+        sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_STATUS.getCode(), error ? STATUS_ERROR : STATUS_COMPLETED));
+        recordString(sink, AnnotationKey.ERROR_TYPE, attributes, consumedKeys, OtlpTraceConstants.ATTRIBUTE_KEY_ERROR_TYPE);
     }
 
-    private static boolean hasGenAiContext(Map<String, AttributeValue> attributes) {
+    static boolean hasGenAiContext(Map<String, AttributeValue> attributes) {
         for (String key : attributes.keySet()) {
             if (key.startsWith(GEN_AI_KEY_PREFIX)) {
                 return true;
@@ -150,31 +145,16 @@ public final class OtlpGenAiRecorder {
         return false;
     }
 
-    private static String composeUsage(Map<String, AttributeValue> attributes, Set<String> consumedKeys, boolean genAiContext) {
-        final Token input = resolveToken(attributes, consumedKeys, INPUT_SEMCONV_KEYS, INPUT_BARE_KEYS, genAiContext);
-        final Token output = resolveToken(attributes, consumedKeys, OUTPUT_SEMCONV_KEYS, OUTPUT_BARE_KEYS, genAiContext);
-        final Token cacheRead = resolveToken(attributes, consumedKeys, CACHE_READ_SEMCONV_KEYS, CACHE_READ_BARE_KEYS, genAiContext);
-        final Token cacheWrite = resolveToken(attributes, consumedKeys, CACHE_WRITE_SEMCONV_KEYS, CACHE_WRITE_BARE_KEYS, genAiContext);
-        // Next to a resolved input/output a total is a derived duplicate (and may disagree — the
-        // raw value is the evidence), so it is consumed only when neither half resolved.
-        final long total = (input.absent() && output.absent())
-                ? firstLong(attributes, consumedKeys, TOTAL_SEMCONV_KEYS)
-                : ABSENT;
-        if (input.absent() && output.absent() && total == ABSENT
-                && cacheRead.absent() && cacheWrite.absent()) {
-            return null;
-        }
-        final StringJoiner joiner = new StringJoiner(" ");
-        appendPart(joiner, "in", normalizeInput(input, cacheRead, cacheWrite));
-        appendPart(joiner, "out", output.value());
-        appendPart(joiner, "tot", total);
-        appendPart(joiner, "cache_r", cacheRead.value());
-        appendPart(joiner, "cache_w", cacheWrite.value());
-        return joiner.toString();
+    /**
+     * {@code gen_ai.provider.name}, then {@code gen_ai.system}; {@code null} when neither is a
+     * non-empty string. Consumes nothing.
+     */
+    static String getProvider(Map<String, AttributeValue> attributes) {
+        return firstString(attributes, null, PROVIDER_KEYS);
     }
 
     /**
-     * Semconv meaning of {@code in}: input tokens including the cached ones. A bare Claude Code
+     * Semconv meaning of the input tokens: including the cached ones. A bare Claude Code
      * {@code input_tokens} excludes them (Anthropic API semantics), so the resolved cache parts
      * are added back; a semconv-sourced input already includes them and is left as is.
      */
@@ -205,39 +185,83 @@ public final class OtlpGenAiRecorder {
     }
 
     private static Token resolveToken(Map<String, AttributeValue> attributes, Set<String> consumedKeys,
-                                      String[] semconvKeys, String[] bareKeys, boolean genAiContext) {
+                                      String[] semconvKeys, String bareKey) {
         final long semconv = firstLong(attributes, consumedKeys, semconvKeys);
         if (semconv != ABSENT) {
             return new Token(semconv, false);
         }
-        if (!genAiContext) {
-            return Token.NONE;
-        }
-        final long bare = firstLong(attributes, consumedKeys, bareKeys);
+        final long bare = firstLong(attributes, consumedKeys, bareKey);
         if (bare == ABSENT) {
             return Token.NONE;
         }
         return new Token(bare, true);
     }
 
-    private static void appendPart(StringJoiner joiner, String label, long value) {
-        if (value != ABSENT) {
-            joiner.add(label + ':' + value);
+    private static String finishReasons(Map<String, AttributeValue> attributes, Set<String> consumedKeys) {
+        final String key = OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_FINISH_REASONS;
+        final AttributeValue value = attributes.get(key);
+        String reasons = null;
+        if (value instanceof AttributeValueArray array && !array.getArrayValue().isEmpty()) {
+            final StringJoiner joiner = new StringJoiner(",");
+            for (AttributeValue reason : array.getArrayValue()) {
+                joiner.add(String.valueOf(reason.getValue()));
+            }
+            reasons = joiner.toString();
+        } else if (value instanceof AttributeValueString string && !string.getStringValue().isEmpty()) {
+            reasons = string.getStringValue();
+        }
+        if (reasons != null) {
+            consumedKeys.add(key);
+        }
+        return reasons;
+    }
+
+    private static Double timeToFirstChunkSeconds(Map<String, AttributeValue> attributes, Set<String> consumedKeys) {
+        final String semconvKey = OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK;
+        final AttributeValue seconds = attributes.get(semconvKey);
+        // a whole number of seconds arrives as an int from SDKs that encode numbers by value (OTel JS)
+        final double value = seconds instanceof AttributeValueDouble doubleValue ? doubleValue.getDoubleValue()
+                : seconds instanceof AttributeValueLong longValue ? longValue.getLongValue()
+                : ABSENT;
+        if (value >= 0) {
+            consumedKeys.add(semconvKey);
+            return value;
+        }
+        final long millis = firstLong(attributes, consumedKeys, OtlpTraceConstants.ATTRIBUTE_KEY_TTFT_MS);
+        if (millis == ABSENT) {
+            return null;
+        }
+        return millis / 1000d;
+    }
+
+    private static void recordString(Consumer<AnnotationBo> sink, AnnotationKey annotationKey,
+                                     Map<String, AttributeValue> attributes, Set<String> consumedKeys, String... keys) {
+        final String value = firstString(attributes, consumedKeys, keys);
+        if (value != null) {
+            sink.accept(AnnotationBo.of(annotationKey.getCode(), value));
         }
     }
 
-    private static String firstString(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String[] keys) {
+    private static void recordLong(Consumer<AnnotationBo> sink, AnnotationKey annotationKey, long value) {
+        if (value != ABSENT) {
+            sink.accept(AnnotationBo.of(annotationKey.getCode(), value));
+        }
+    }
+
+    private static String firstString(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String... keys) {
         for (String key : keys) {
             final String value = AttributeUtils.getAttributeStringValue(attributes, key, null);
             if (value != null && !value.isEmpty()) {
-                consumedKeys.add(key);
+                if (consumedKeys != null) {
+                    consumedKeys.add(key);
+                }
                 return value;
             }
         }
         return null;
     }
 
-    private static long firstLong(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String[] keys) {
+    private static long firstLong(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String... keys) {
         for (String key : keys) {
             final long value = AttributeUtils.getAttributeIntValue(attributes, key, ABSENT);
             if (value >= 0) {
