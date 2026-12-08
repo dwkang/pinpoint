@@ -71,6 +71,24 @@ describe('LoadChart', () => {
     expect(mergeArg).toEqual({ replaceMerge: ['series'] });
   });
 
+  test('should give the series ids by slot so that an update reuses them', () => {
+    // without ids replaceMerge recreates every series; ids by key would map 5s to its old third slot
+    const { rerender } = render(
+      <LoadChart datas={{ dates: [1], '1s': [1], '3s': [1], '5s': [1], Slow: [1], Error: [1] }} />,
+    );
+    rerender(
+      <LoadChart
+        datas={{ dates: [1], '5s': [1], '15s': [1], '30s': [1], Slow: [1], Error: [1] }}
+      />,
+    );
+
+    const ids = mockSetOption.mock.calls.map(([option]) =>
+      option.series.map((s: { id: string }) => s.id),
+    );
+    const slots = ['slot-0', 'slot-1', 'slot-2', 'slot-3', 'slot-4'];
+    expect(ids).toEqual([slots, slots]);
+  });
+
   test('should color the series by their keys when colors are given', () => {
     expect(
       seriesColors(
