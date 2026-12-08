@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
+import static com.navercorp.pinpoint.otlp.trace.collector.mapper.OtlpAnyValueFactory.boolVal;
 import static com.navercorp.pinpoint.otlp.trace.collector.mapper.OtlpAnyValueFactory.intVal;
 import static com.navercorp.pinpoint.otlp.trace.collector.mapper.OtlpAnyValueFactory.kv;
 import static com.navercorp.pinpoint.otlp.trace.collector.mapper.OtlpAnyValueFactory.strVal;
@@ -1371,6 +1372,7 @@ class OtlpTraceSpanEventMapperTest {
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME, strVal("chat")),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL, strVal("gpt-4o")),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL, strVal("gpt-oss-120b")),
+                kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM, boolVal(true)),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_INPUT_TOKENS, intVal(10)),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_SERVER_ADDRESS, strVal("api.openai.com")),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_SERVER_PORT, intVal(443)));
@@ -1382,6 +1384,7 @@ class OtlpTraceSpanEventMapperTest {
         assertThat(event.getDestinationId()).isEqualTo("api.openai.com");
         assertThat(event.getEndPoint()).isEqualTo("api.openai.com:443");
         assertThat(findAnnotation(event, AnnotationKey.GEN_AI_RESPONSE_MODEL.getCode())).isEqualTo("gpt-oss-120b");
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_REQUEST_STREAM.getCode())).isEqualTo(true);
         assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS.getCode())).isEqualTo(10L);
     }
 

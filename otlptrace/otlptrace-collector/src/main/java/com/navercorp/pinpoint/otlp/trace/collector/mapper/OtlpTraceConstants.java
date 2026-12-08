@@ -153,6 +153,7 @@ public class OtlpTraceConstants {
     public static final String ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME = "gen_ai.operation.name";
     public static final String ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL = "gen_ai.response.model";
     public static final String ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL = "gen_ai.request.model";
+    public static final String ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM = "gen_ai.request.stream";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_PROMPT_TOKENS = "gen_ai.usage.prompt_tokens";
     public static final String ATTRIBUTE_KEY_INPUT_TOKENS = "input_tokens";

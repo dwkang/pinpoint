@@ -98,6 +98,32 @@ class OtlpGenAiRecorderTest {
 
         assertThat(value(AnnotationKey.GEN_AI_OPERATION_NAME)).isNull();
         assertThat(value(AnnotationKey.GEN_AI_RESPONSE_MODEL)).isNull();
+        assertThat(value(AnnotationKey.GEN_AI_REQUEST_STREAM)).isNull();
+    }
+
+    @Test
+    void requestStreamPromotesTrue() {
+        assertRequestStream(true);
+    }
+
+    @Test
+    void requestStreamPromotesFalse() {
+        assertRequestStream(false);
+    }
+
+    private void assertRequestStream(boolean stream) {
+        String key = OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM;
+        record(Map.of(key, AttributeValue.of(stream)));
+        assertThat(value(AnnotationKey.GEN_AI_REQUEST_STREAM)).isEqualTo(stream);
+        assertThat(consumedKeys).contains(key);
+    }
+
+    @Test
+    void requestStreamKeepsOtherTypesAsRawAttributes() {
+        String key = OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM;
+        record(Map.of(key, AttributeValue.of("true")));
+        assertThat(value(AnnotationKey.GEN_AI_REQUEST_STREAM)).isNull();
+        assertThat(consumedKeys).doesNotContain(key);
     }
 
     @Test

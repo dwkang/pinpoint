@@ -20,6 +20,7 @@ import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValue;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueArray;
+import com.navercorp.pinpoint.common.trace.attribute.AttributeValueBoolean;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueDouble;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueLong;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueString;
@@ -40,6 +41,7 @@ import java.util.function.Consumer;
  *   <li>412 gen_ai.provider.name: {@code gen_ai.provider.name}, then the deprecated
  *       {@code gen_ai.system} it replaced (Claude Code emits only the latter).</li>
  *   <li>413 gen_ai.operation.name, 421 gen_ai.request.model, 422 gen_ai.response.model: as is.</li>
+ *   <li>414 gen_ai.request.stream: the request's boolean streaming flag.</li>
  *   <li>423 / 424 / 415 / 416 tokens (Long): the current semconv key, then the pre-rename semconv key
  *       ({@code prompt_tokens} / {@code completion_tokens}), then the bare key of Claude Code
  *       ({@code input_tokens} / {@code output_tokens} / {@code cache_read_tokens} /
@@ -108,6 +110,10 @@ public final class OtlpGenAiRecorder {
                 OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME);
         recordString(sink, AnnotationKey.GEN_AI_REQUEST_MODEL, attributes, consumedKeys,
                 OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL);
+        if (attributes.get(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM) instanceof AttributeValueBoolean stream) {
+            sink.accept(AnnotationBo.of(AnnotationKey.GEN_AI_REQUEST_STREAM.getCode(), stream.getBooleanValue()));
+            consumedKeys.add(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_STREAM);
+        }
         recordString(sink, AnnotationKey.GEN_AI_RESPONSE_MODEL, attributes, consumedKeys,
                 OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL);
 
