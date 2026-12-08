@@ -18,6 +18,8 @@ package com.navercorp.pinpoint.bootstrap.context;
 
 import com.navercorp.pinpoint.common.annotations.InterfaceStability;
 
+import java.util.function.Consumer;
+
 /**
  * @since 1.7.0
  * @author Woonduk Kang(emeroad)
@@ -50,6 +52,14 @@ public interface AsyncContext {
     }
 
     Trace currentAsyncTraceObject();
+
+    /**
+     * Records a single event under the request that captured this context. A sampled context
+     * restores any other request bound to the callback thread when recording finishes.
+     * Contexts without sampled event recording skip the callback.
+     */
+    default void recordSpanEvent(Consumer<SpanEventRecorder> callback) {
+    }
 
     void close();
 

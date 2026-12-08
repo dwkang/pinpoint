@@ -18,25 +18,10 @@ package com.navercorp.pinpoint.plugin.anthropic;
 
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
-import com.navercorp.pinpoint.bootstrap.context.Trace;
-import com.navercorp.pinpoint.bootstrap.context.TraceBlock;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
-import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 
-/**
- * Records one span event through an AsyncContext from plugin code that is not itself an
- * intercepted method (a stream event callback, a CompletableFuture callback).
- * <p>
- * The sequence mirrors {@code AsyncContextTraceBlockSimpleAroundInterceptor}:
- * <ul>
- *   <li>If the current thread already has the parent trace bound (the caller iterates the stream on
- *   its own request thread), {@code continueAsyncTraceObject} returns that trace, the event is
- *   nested in the parent's current call stack, and the parent is not closed because
- *   {@code ScopeUtils.isAsyncTraceEndScope} is false for a non-async trace.</li>
- *   <li>Otherwise a new async child trace is created, recorded and closed here.</li>
- * </ul>
- */
+/** Records a stream or future completion under the request that started the call. */
 public final class AsyncCompletionRecorder {
     private static final PluginLogger logger = PluginLogManager.getLogger(AsyncCompletionRecorder.class);
 
@@ -56,43 +41,9 @@ public final class AsyncCompletionRecorder {
             return;
         }
         try {
-            record0(asyncContext, callback);
+            asyncContext.recordSpanEvent(callback::record);
         } catch (Throwable th) {
             logger.warn("Failed to record Anthropic completion event. Caused:{}", th.getMessage(), th);
-        }
-    }
-
-    private static void record0(AsyncContext asyncContext, Callback callback) {
-        final Trace trace;
-        try {
-            trace = asyncContext.continueAsyncTraceObject(true);
-        } catch (Throwable th) {
-            logger.warn("Failed to continue async trace. Caused:{}", th.getMessage(), th);
-            return;
-        }
-        if (trace == null) {
-            return;
-        }
-        ScopeUtils.entryAsyncTraceScope(trace);
-        final TraceBlock block = trace.getTraceBlock(asyncContext);
-        try {
-            block.begin();
-            callback.record(block);
-        } catch (Throwable th) {
-            if (logger.isWarnEnabled()) {
-                logger.warn("Failed to record Anthropic completion event. Caused:{}", th.getMessage(), th);
-            }
-        } finally {
-            final boolean scopeLeft = ScopeUtils.leaveAsyncTraceScope(trace);
-            try {
-                block.close();
-            } catch (Throwable th) {
-                logger.debug("Failed to close trace block", th);
-            }
-            if (!scopeLeft || ScopeUtils.isAsyncTraceEndScope(trace)) {
-                trace.close();
-                asyncContext.close();
-            }
         }
     }
 }
