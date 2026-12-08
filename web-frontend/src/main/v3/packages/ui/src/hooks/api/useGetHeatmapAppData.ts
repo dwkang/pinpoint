@@ -16,9 +16,11 @@ export const useGetHeatmapAppData = (
   isLlmNode?: boolean,
 ) => {
   // an LLM node is the destination of its calls: the llmStat API names it destinationId
-  const { applicationName, ...llmParameters } = parameters;
+  const { applicationName, agentId, ...llmParameters } = parameters;
   const queryString = `?${convertParamsToQueryString(
-    isLlmNode ? { ...llmParameters, destinationId: applicationName } : parameters,
+    isLlmNode
+      ? { ...llmParameters, destinationId: applicationName, serverAddress: agentId }
+      : parameters,
   )}`;
   const endpoint = isLlmNode ? END_POINTS.LLM_NODE_HEATMAP : END_POINTS.HEATMAP_APP_DATA;
   // 조회 대상이 정해지기 전에는 요청을 보내지 않는다. 이 API는 applicationName이 필수라

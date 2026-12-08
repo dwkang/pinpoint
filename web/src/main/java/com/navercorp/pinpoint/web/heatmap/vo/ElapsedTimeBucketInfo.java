@@ -69,7 +69,7 @@ public record ElapsedTimeBucketInfo(int min, int max, int timeInterval, List<Int
     }
 
     public int findLargestMultipleBelow() {
-        return bucketList.get(bucketList.size() - 2);
+        return bucketList.size() == 1 ? max : bucketList.get(bucketList.size() - 2);
     }
 
     @Override

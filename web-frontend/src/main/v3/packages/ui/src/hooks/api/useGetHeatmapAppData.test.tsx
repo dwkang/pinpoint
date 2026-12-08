@@ -80,6 +80,7 @@ describe('useGetHeatmapAppData', () => {
             ...range,
             applicationName: 'api.openai.com',
             serviceTypeName: 'OPENAI',
+            agentId: 'api.openai.com:443',
             minElapsedTime: 0,
             maxElapsedTime: 60000,
           },
@@ -94,6 +95,8 @@ describe('useGetHeatmapAppData', () => {
     const url = new URL((global.fetch as Mock).mock.calls[0][0], 'http://localhost');
     expect(url.pathname).toBe(END_POINTS.LLM_NODE_HEATMAP);
     expect(url.searchParams.get('destinationId')).toBe('api.openai.com');
+    expect(url.searchParams.get('serverAddress')).toBe('api.openai.com:443');
+    expect(url.searchParams.has('agentId')).toBe(false);
     expect(url.searchParams.get('serviceTypeName')).toBe('OPENAI');
     expect(url.searchParams.get('maxElapsedTime')).toBe('60000');
     expect(url.searchParams.has('applicationName')).toBe(false);

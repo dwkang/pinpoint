@@ -65,10 +65,12 @@ describe('scatterDataAtom', () => {
 
     expect(store.get(scatterDataAtom)).toStrictEqual({
       curr: {
+        __proto__: null,
         [SCATTER_DATA_TOTAL_KEY]: [firstSuccess, firstFailed],
         'agent-a': [firstSuccess, firstFailed],
       },
       acc: {
+        __proto__: null,
         [SCATTER_DATA_TOTAL_KEY]: [firstSuccess, firstFailed],
         'agent-a': [firstSuccess, firstFailed],
       },
@@ -82,10 +84,12 @@ describe('scatterDataAtom', () => {
 
     expect(store.get(scatterDataAtom)).toStrictEqual({
       curr: {
+        __proto__: null,
         [SCATTER_DATA_TOTAL_KEY]: [secondSuccess],
         'agent-b': [secondSuccess],
       },
       acc: {
+        __proto__: null,
         [SCATTER_DATA_TOTAL_KEY]: [firstSuccess, firstFailed, secondSuccess],
         'agent-a': [firstSuccess, firstFailed],
         'agent-b': [secondSuccess],
@@ -99,11 +103,65 @@ describe('scatterDataAtom', () => {
     store.set(scatterDataAtom, undefined);
 
     expect(store.get(scatterDataAtom)).toStrictEqual({
-      curr: { [SCATTER_DATA_TOTAL_KEY]: [] },
-      acc: { [SCATTER_DATA_TOTAL_KEY]: [] },
+      curr: { __proto__: null, [SCATTER_DATA_TOTAL_KEY]: [] },
+      acc: { __proto__: null, [SCATTER_DATA_TOTAL_KEY]: [] },
       dateRange: undefined,
     });
   });
+
+  test('groups LLM dots by endpoint across pages and adds no points for an empty final page', () => {
+    const endpoint = 'api.openai.com:443';
+    const gateway = 'gateway:8443';
+    const page = (metadata: GetScatter.Metadata, dotList: number[][]) =>
+      createResponse({ from: 1000, to: 2000, scatter: { metadata, dotList } });
+    store.set(
+      scatterDataAtom,
+      page({ 0: ['caller-a', 'tx-a', 0, endpoint], 1: ['caller-a', 'tx-a', 0, gateway] }, [
+        [100, 5, 0, 11, 1, 1],
+        [200, 7, 1, 12, 0, 1],
+      ]),
+    );
+    const next = store.set(
+      scatterDataAtom,
+      page({ 0: ['caller-b', 'tx-b', 0, endpoint] }, [[50, 3, 0, 13, 1, 1]]),
+    );
+    expect(next?.[endpoint]).toHaveLength(1);
+    store.set(scatterDataAtom, { ...page({}, []), complete: true });
+    const { curr, acc } = store.get(scatterDataAtom);
+    expect(curr[SCATTER_DATA_TOTAL_KEY]).toEqual([]);
+    expect(acc[SCATTER_DATA_TOTAL_KEY]).toHaveLength(3);
+    expect(acc[endpoint]?.map((dot) => dot.y)).toEqual([5, 3]);
+    expect(acc[gateway]?.map((dot) => dot.y)).toEqual([7]);
+    expect(acc['caller-a']).toBeUndefined();
+  });
+
+  test.each(['constructor', '__proto__'])(
+    'handles the LLM endpoint %s across pages and resets',
+    (endpoint) => {
+      const page = createResponse({
+        from: 1000,
+        to: 2000,
+        scatter: {
+          metadata: { 0: ['caller', 'tx', 0, endpoint] },
+          dotList: [[100, 5, 0, 11, 1, 1]],
+        },
+      });
+      expect(store.get(scatterDataAtom).acc[endpoint]).toBeUndefined();
+      store.set(scatterDataAtom, page);
+      store.set(scatterDataAtom, page);
+      store.set(scatterDataAtom, {
+        ...page,
+        scatter: { dotList: [], metadata: {} },
+        complete: true,
+      });
+      const { curr, acc } = store.get(scatterDataAtom);
+      expect(curr[endpoint]).toBeUndefined();
+      expect(acc[endpoint]).toHaveLength(2);
+      expect(acc[SCATTER_DATA_TOTAL_KEY]).toHaveLength(2);
+      store.set(scatterDataAtom, undefined);
+      expect(store.get(scatterDataAtom).acc[endpoint]).toBeUndefined();
+    },
+  );
 });
 
 describe('scatterDataByApplicationKeyAtom', () => {
@@ -172,8 +230,16 @@ describe('scatterDataByApplicationKeyAtom', () => {
 
     expect(store.get(scatterDataByApplicationKeyAtom)).toStrictEqual({
       'app-a^TOMCAT': {
-        curr: { [SCATTER_DATA_TOTAL_KEY]: [appAFirstPoint], 'agent-a': [appAFirstPoint] },
-        acc: { [SCATTER_DATA_TOTAL_KEY]: [appAFirstPoint], 'agent-a': [appAFirstPoint] },
+        curr: {
+          __proto__: null,
+          [SCATTER_DATA_TOTAL_KEY]: [appAFirstPoint],
+          'agent-a': [appAFirstPoint],
+        },
+        acc: {
+          __proto__: null,
+          [SCATTER_DATA_TOTAL_KEY]: [appAFirstPoint],
+          'agent-a': [appAFirstPoint],
+        },
         dateRange: undefined,
       },
     });
@@ -188,16 +254,21 @@ describe('scatterDataByApplicationKeyAtom', () => {
 
     expect(store.get(scatterDataByApplicationKeyAtom)).toStrictEqual({
       'app-a^TOMCAT': {
-        curr: { [SCATTER_DATA_TOTAL_KEY]: [appASecondPoint], 'agent-a': [appASecondPoint] },
+        curr: {
+          __proto__: null,
+          [SCATTER_DATA_TOTAL_KEY]: [appASecondPoint],
+          'agent-a': [appASecondPoint],
+        },
         acc: {
+          __proto__: null,
           [SCATTER_DATA_TOTAL_KEY]: [appAFirstPoint, appASecondPoint],
           'agent-a': [appAFirstPoint, appASecondPoint],
         },
         dateRange: undefined,
       },
       'app-b^TOMCAT': {
-        curr: { [SCATTER_DATA_TOTAL_KEY]: [appBPoint], 'agent-b': [appBPoint] },
-        acc: { [SCATTER_DATA_TOTAL_KEY]: [appBPoint], 'agent-b': [appBPoint] },
+        curr: { __proto__: null, [SCATTER_DATA_TOTAL_KEY]: [appBPoint], 'agent-b': [appBPoint] },
+        acc: { __proto__: null, [SCATTER_DATA_TOTAL_KEY]: [appBPoint], 'agent-b': [appBPoint] },
         dateRange: undefined,
       },
     });

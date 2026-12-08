@@ -64,13 +64,19 @@ describe('useGetHeatmapDrag', () => {
   test('reads the calls of an LLM node from the llmStat API with its destinationId', async () => {
     const llmNode = { applicationName: 'api.openai.com', serviceType: 'OPENAI' };
     const { result } = renderHook(
-      () => useGetHeatmapDrag({ application: llmNode, dragInfo, x2: 150, isLlmNode: true }),
+      () =>
+        useGetHeatmapDrag({
+          application: llmNode,
+          dragInfo: { ...dragInfo, agentId: 'api.openai.com:443' },
+          x2: 150,
+          isLlmNode: true,
+        }),
       { wrapper: createSuspenseWrapper() },
     );
 
     await waitFor(() => expect(result.current?.data).toEqual({ metadata: [] }));
     expect(getFetchedUrl()).toBe(
-      `${END_POINTS.LLM_NODE_DRAG}?x1=100&x2=150&y1=0&y2=3000&serviceTypeName=OPENAI&destinationId=api.openai.com`,
+      `${END_POINTS.LLM_NODE_DRAG}?x1=100&x2=150&y1=0&y2=3000&serviceTypeName=OPENAI&destinationId=api.openai.com&serverAddress=api.openai.com%3A443`,
     );
   });
 

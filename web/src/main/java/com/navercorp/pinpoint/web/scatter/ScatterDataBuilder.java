@@ -74,7 +74,8 @@ public class ScatterDataBuilder {
         int y = dot.getElapsedTime() - (dot.getElapsedTime() % yGroupUnitMillis);
 
         Coordinates coordinates = new Coordinates(x, y);
-        addDot(coordinates, new Dot(dot.getTransactionId(), acceptedTimeDiff, dot.getElapsedTime(), dot.getExceptionCode(), dot.getAgentId()));
+        addDot(coordinates, new Dot(dot.getTransactionId(), acceptedTimeDiff, dot.getElapsedTime(), dot.getExceptionCode(),
+                dot.getAgentId(), dot.getServerAddress()));
 
         oldestAcceptedTime = Math.min(oldestAcceptedTime, acceptedTime);
         latestAcceptedTime = Math.max(latestAcceptedTime, acceptedTime);

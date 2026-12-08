@@ -78,18 +78,10 @@ export const ScatterOrHeatmapFullScreenPage = () => {
               : getHeatmapFullScreenPath(application!, undefined, serviceName)
           }?${convertParamsToQueryString({
             ...formattedDates,
+            agentId,
           })}${getNodeCategoryQueryString(isLlmNode)}`,
         );
       }
-      // TODO
-      // if (formattedDates) {
-      //   const agentIdQueryString = agentId ? convertParamsToQueryString({ agentId }) : '';
-      //   navigate(
-      //     `${getScatterFullScreenPath(application!)}?${convertParamsToQueryString(formattedDates)}${
-      //       agentIdQueryString ? '&' + agentIdQueryString : ''
-      //     }`,
-      //   );
-      // }
     }) as DatetimePickerChangeHandler,
     [application?.applicationName, agentId, serviceName, isLlmNode],
   );
@@ -135,7 +127,9 @@ export const ScatterOrHeatmapFullScreenPage = () => {
         <div className="flex items-center justify-center flex-1 overflow-x-hidden ">
           <div className="relative max-w-7xl w-full p-10 aspect-[1.618]">
             {agentId && (
-              <div className="absolute text-sm font-semibold top-4">Agent ID: {agentId}</div>
+              <div className="absolute text-sm font-semibold top-4">
+                {isLlmNode ? 'Server address' : 'Agent ID'}: {agentId}
+              </div>
             )}
             {application &&
               (type === 'scatter' ? (
