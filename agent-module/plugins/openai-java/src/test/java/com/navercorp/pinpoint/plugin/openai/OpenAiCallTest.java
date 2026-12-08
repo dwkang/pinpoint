@@ -16,7 +16,9 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.openai.core.ObjectMappers;
 import com.openai.core.http.StreamResponse;
+import com.openai.models.chat.completions.ChatCompletionChunk;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
@@ -98,6 +100,29 @@ public class OpenAiCallTest {
         verify(recorder).recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
         verify(recorder).recordEndPoint("api.openai.com");
         verify(recorder).recordDestinationId("api.openai.com");
+    }
+
+    /**
+     * A provider may leave the model and the id out of some chunks: they are taken from the first chunk that has them.
+     */
+    @Test
+    public void streamModelAndIdFromTheChunkThatHasThem() throws IOException {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        state.onChunk(chunk("{\"object\":\"chat.completion.chunk\",\"created\":1,\"choices\":[]}"));
+        state.onChunk(chunk("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,"
+                + "\"model\":\"gpt-4o-mini-2024-07-18\",\"choices\":[]}"));
+        state.onClose();
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+
+        state.record(recorder);
+
+        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_MODEL, "gpt-4o-mini-2024-07-18");
+        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_ID, "chatcmpl-1");
+    }
+
+    private static ChatCompletionChunk chunk(String json) throws IOException {
+        return ObjectMappers.jsonMapper().readValue(json, ChatCompletionChunk.class);
     }
 
     @Test

@@ -101,16 +101,17 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
             return;
         }
         final ChatCompletionChunk chunk = (ChatCompletionChunk) chunkObject;
+        // absent on some chunks of some providers: model() and id() would throw, with a stack trace, on each of them
         if (responseModel == null) {
             try {
-                responseModel = chunk.model();
+                responseModel = chunk._model().asKnown().orElse(null);
             } catch (Throwable ignore) {
-                // absent on some chunks of some providers
+                // ignore
             }
         }
         if (responseId == null) {
             try {
-                responseId = chunk.id();
+                responseId = chunk._id().asKnown().orElse(null);
             } catch (Throwable ignore) {
                 // ignore
             }
