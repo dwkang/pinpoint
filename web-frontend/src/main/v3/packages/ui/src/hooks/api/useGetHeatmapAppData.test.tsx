@@ -71,6 +71,34 @@ describe('useGetHeatmapAppData', () => {
     expect((global.fetch as Mock).mock.calls[0][0]).toContain('applicationName=app-a');
   });
 
+  // 서버맵의 LLM 노드는 그 호출을 llmStat API에서 읽는다. 노드의 applicationName은 호출의 destinationId다.
+  test('reads an LLM node from the llmStat API with its destinationId', async () => {
+    renderHook(
+      () =>
+        useGetHeatmapAppData(
+          {
+            ...range,
+            applicationName: 'api.openai.com',
+            serviceTypeName: 'OPENAI',
+            minElapsedTime: 0,
+            maxElapsedTime: 60000,
+          },
+          undefined,
+          true,
+        ),
+      { wrapper: createWrapper() },
+    );
+    await flush();
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const url = new URL((global.fetch as Mock).mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe(END_POINTS.LLM_NODE_HEATMAP);
+    expect(url.searchParams.get('destinationId')).toBe('api.openai.com');
+    expect(url.searchParams.get('serviceTypeName')).toBe('OPENAI');
+    expect(url.searchParams.get('maxElapsedTime')).toBe('60000');
+    expect(url.searchParams.has('applicationName')).toBe(false);
+  });
+
   test('carries the given service on the request', async () => {
     renderHook(
       () =>

@@ -4,7 +4,10 @@ import { convertParamsToQueryString, toBasicISOStringMs } from '@pinpoint-fe/ui/
 import { useQuery } from '@tanstack/react-query';
 import { queryFn } from './reactQueryHelper';
 
-const getQueryString = (queryParams: GetScatter.Parameters & { timestamp?: number }) => {
+const getQueryString = (
+  queryParams: GetScatter.Parameters & { timestamp?: number },
+  isLlmNode?: boolean,
+) => {
   if (
     queryParams.from &&
     queryParams.to &&
@@ -13,10 +16,12 @@ const getQueryString = (queryParams: GetScatter.Parameters & { timestamp?: numbe
     queryParams?.application &&
     queryParams?.serviceTypeName
   ) {
+    // an LLM node is the destination of its calls: the llmStat API names it destinationId
+    const { application, ...params } = queryParams;
     return (
       '?' +
       convertParamsToQueryString({
-        ...queryParams,
+        ...(isLlmNode ? { ...params, destinationId: application } : queryParams),
         from: toBasicISOStringMs(new Date(queryParams.from)),
         to: toBasicISOStringMs(new Date(queryParams.to)),
       })
@@ -31,6 +36,7 @@ const getQueryString = (queryParams: GetScatter.Parameters & { timestamp?: numbe
  * 단위로 갈린다. 화면의 service와 조회 대상의 service가 다를 때 넘긴다 — servicemap은 다른
  * service의 application도 함께 그리기 때문이다(`useServerMapTargetServiceName`). 넘기지 않으면
  * 기존대로 fetch 인터셉터가 경로/전역 선택값으로 결정한다.
+ * @param isLlmNode application이 서버맵의 LLM 노드다. 그 호출을 llmStat API(`LLM_NODE_SCATTER`)에서 읽는다.
  */
 export const useGetScatterData = (
   application: ApplicationType,
@@ -40,6 +46,7 @@ export const useGetScatterData = (
     to: Date;
   },
   serviceName?: string,
+  isLlmNode?: boolean,
 ) => {
   const from = dateRange.from.getTime();
   const to = dateRange.to.getTime();
@@ -60,9 +67,14 @@ export const useGetScatterData = (
   // 파라미터와 같이 deferred로 넘긴다. 그러지 않으면 대상이 바뀌는 렌더에서 (이전 application,
   // 새 service) 짝의 queryKey가 한 번 만들어져, 그 service에 없는 application을 조회하게 된다.
   const [requestService, setRequestService] = React.useState(serviceName);
+  // 조회할 API도 대상(application)과 같은 commit에 바뀌어야 한다. 아니면 대상이 바뀌는 렌더에서
+  // (이전 application, 새 API) 짝으로 요청이 한 번 나간다.
+  const [requestLlmNode, setRequestLlmNode] = React.useState(isLlmNode);
   const queryParams = React.useDeferredValue(query);
   const requestServiceName = React.useDeferredValue(requestService);
-  const queryString = getQueryString(queryParams);
+  const llmNode = React.useDeferredValue(requestLlmNode);
+  const queryString = getQueryString(queryParams, llmNode);
+  const endpoint = llmNode ? END_POINTS.LLM_NODE_SCATTER : END_POINTS.SCATTER_DATA;
 
   React.useEffect(() => {
     setQueryParams((prev) => ({
@@ -73,11 +85,12 @@ export const useGetScatterData = (
       serviceTypeName: application?.serviceType,
     }));
     setRequestService(serviceName);
-  }, [application?.applicationName, application?.serviceType, from, to, serviceName]);
+    setRequestLlmNode(isLlmNode);
+  }, [application?.applicationName, application?.serviceType, from, to, serviceName, isLlmNode]);
 
   const { data, isLoading } = useQuery({
-    queryKey: [END_POINTS.SCATTER_DATA, queryString, requestServiceName],
-    queryFn: queryFn(`${END_POINTS.SCATTER_DATA}${queryString}`, {
+    queryKey: [endpoint, queryString, requestServiceName],
+    queryFn: queryFn(`${endpoint}${queryString}`, {
       serviceName: requestServiceName,
     }),
     enabled: !!queryString,

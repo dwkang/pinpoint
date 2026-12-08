@@ -1,10 +1,13 @@
 import { SEARCH_PARAMETER_DATE_FORMAT, Configuration } from '@pinpoint-fe/ui/src/constants';
 import { getConfiguration } from '@pinpoint-fe/ui/src/hooks';
 import {
+  getNodeCategoryQueryString,
   getParsedDateRange,
   getServiceNameSegmentPage,
+  isLlmNodeCategory,
   isValidDateRange,
   getTimezone,
+  NODE_CATEGORY_QUERY,
   parseServiceScopedPath,
 } from '@pinpoint-fe/ui/src/utils';
 import { parse } from 'date-fns';
@@ -77,7 +80,11 @@ export const scatterOrHeatmapFullScreenLoader = async ({ request }: LoaderFuncti
       to: formatInTimeZone(defaultParsedDateRange.to, timezone, SEARCH_PARAMETER_DATE_FORMAT),
     };
     const defaultDatesQueryString = new URLSearchParams(defaultFormattedDateRange).toString();
-    const defaultDestination = `${basePath}?${defaultDatesQueryString}`;
+    // LLM 노드의 차트는 `nodeCategory=LLM`을 보고 llmStat API로 조회한다. 날짜를 고치는 리다이렉트가
+    // 그것을 떨어뜨리면 같은 노드를 SERVER API로 조회해 빈 차트가 된다.
+    const defaultDestination = `${basePath}?${defaultDatesQueryString}${getNodeCategoryQueryString(
+      isLlmNodeCategory(queryParam[NODE_CATEGORY_QUERY]),
+    )}`;
 
     if (conditions.length === 0) {
       return redirect(defaultDestination);

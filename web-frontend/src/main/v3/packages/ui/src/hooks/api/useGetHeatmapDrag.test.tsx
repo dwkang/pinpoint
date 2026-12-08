@@ -60,6 +60,20 @@ describe('useGetHeatmapDrag', () => {
     expect(getFetchedUrl()).not.toContain('dotStatus');
   });
 
+  // 서버맵의 LLM 노드는 그 호출을 llmStat API에서 읽는다. 노드의 applicationName은 호출의 destinationId다.
+  test('reads the calls of an LLM node from the llmStat API with its destinationId', async () => {
+    const llmNode = { applicationName: 'api.openai.com', serviceType: 'OPENAI' };
+    const { result } = renderHook(
+      () => useGetHeatmapDrag({ application: llmNode, dragInfo, x2: 150, isLlmNode: true }),
+      { wrapper: createSuspenseWrapper() },
+    );
+
+    await waitFor(() => expect(result.current?.data).toEqual({ metadata: [] }));
+    expect(getFetchedUrl()).toBe(
+      `${END_POINTS.LLM_NODE_DRAG}?x1=100&x2=150&y1=0&y2=3000&serviceTypeName=OPENAI&destinationId=api.openai.com`,
+    );
+  });
+
   test('does not fetch without an application', async () => {
     const { result } = renderHook(() => useGetHeatmapDrag({ application: null, dragInfo }), {
       wrapper: createSuspenseWrapper(),

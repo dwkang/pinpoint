@@ -36,15 +36,24 @@ export const getTransactionDetailQueryString = (queryParam: TransactionInfo.Para
   )}`;
 };
 
-export const getTransactionTableUniqueKey = (transaction: {
-  traceId?: string;
-  spanId?: string;
-  application?: string;
-  path?: string;
-}) => {
-  return `${transaction?.traceId}${transaction?.spanId}${
+/**
+ * @param isLlmCall the row is an LLM call (the transaction list of a server map LLM node), whose application is the
+ * model: a span can call the same model more than once, so its start tells the calls apart.
+ */
+export const getTransactionTableUniqueKey = (
+  transaction: {
+    traceId?: string;
+    spanId?: string;
+    application?: string;
+    path?: string;
+    startTime?: number;
+  },
+  isLlmCall?: boolean,
+) => {
+  const key = `${transaction?.traceId}${transaction?.spanId}${
     transaction?.application || transaction?.path
   }`;
+  return isLlmCall ? `${key}@${transaction?.startTime}` : key;
 };
 
 export const getTransactionDetailPathByTransactionId = (transactionId: string) => {

@@ -85,6 +85,63 @@ describe('useGetScatterData', () => {
     expect(calledUrl).toContain('yGroupUnit=100');
   });
 
+  // 서버맵의 LLM 노드는 그 호출을 llmStat API에서 읽는다. 노드의 applicationName은 호출의 destinationId다.
+  test('reads an LLM node from the llmStat API with its destinationId', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ complete: true }),
+    });
+    const llmNode = { applicationName: 'api.openai.com', serviceType: 'OPENAI' } as ApplicationType;
+
+    const { result } = renderHook(() => useGetScatterData(llmNode, dateRange, undefined, true), {
+      wrapper: createWrapper(),
+    });
+
+    act(() => {
+      result.current.setQueryParams((prev) => ({ ...prev, xGroupUnit: 10, yGroupUnit: 100 }));
+    });
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+    const calledUrl = new URL(
+      (global.fetch as Mock).mock.calls[0][0] as string,
+      'http://localhost',
+    );
+    expect(calledUrl.pathname).toBe(END_POINTS.LLM_NODE_SCATTER);
+    expect(calledUrl.searchParams.get('destinationId')).toBe('api.openai.com');
+    expect(calledUrl.searchParams.get('serviceTypeName')).toBe('OPENAI');
+    expect(calledUrl.searchParams.has('application')).toBe(false);
+    expect(calledUrl.searchParams.get('limit')).toBe('10000');
+  });
+
+  test('keeps a server node on getScatterData', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ complete: true }),
+    });
+
+    const { result } = renderHook(
+      () => useGetScatterData(application, dateRange, undefined, false),
+      {
+        wrapper: createWrapper(),
+      },
+    );
+
+    act(() => {
+      result.current.setQueryParams((prev) => ({ ...prev, xGroupUnit: 10, yGroupUnit: 100 }));
+    });
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+    const calledUrl = new URL(
+      (global.fetch as Mock).mock.calls[0][0] as string,
+      'http://localhost',
+    );
+    expect(calledUrl.pathname).toBe(END_POINTS.SCATTER_DATA);
+    expect(calledUrl.searchParams.get('application')).toBe('TestApp');
+    expect(calledUrl.searchParams.has('destinationId')).toBe(false);
+  });
+
   // 다른 service의 노드를 골랐을 때 그 service로 조회해야 한다. serviceName은 queryFn이 싣는다.
   test('passes the given service down to queryFn', async () => {
     (global.fetch as Mock).mockResolvedValue({

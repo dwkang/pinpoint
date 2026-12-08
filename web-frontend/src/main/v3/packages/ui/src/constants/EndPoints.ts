@@ -77,6 +77,10 @@ export const ADMIN_AGENTS = `${LOCAL_API_PATH}/admin/agents`;
 export const BIND = `${LOCAL_API_PATH}/bind`;
 // export const = '/getAgentStat/uriStat/chartList';
 export const HEATMAP_DRAG = `${LOCAL_API_PATH}/heatmap/drag`;
+// the scatter, heatmap and drag of a server map LLM node: the llmStat module of the NAVER build (`showLlmStat`)
+export const LLM_NODE_SCATTER = `${LOCAL_API_PATH}/llmStat/node/scatter`;
+export const LLM_NODE_HEATMAP = `${LOCAL_API_PATH}/llmStat/node/heatmap`;
+export const LLM_NODE_DRAG = `${LOCAL_API_PATH}/llmStat/node/drag`;
 export const TRACE_VIEWER_DATA = `${LOCAL_API_PATH}/transaction/traceViewerData`;
 export const TRACE_VIEWER_DATA_LINK = `${LOCAL_API_PATH}/transaction/traceViewerData/link`;
 export const WEBHOOK = `${LOCAL_API_PATH}/application/webhook`;
