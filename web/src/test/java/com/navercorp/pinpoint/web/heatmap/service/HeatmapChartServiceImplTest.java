@@ -126,10 +126,10 @@ class HeatmapChartServiceImplTest {
     @Test
     public void calculateTimeInterval() {
 
-        assertEquals(200, heatmapChartService.calculateTimeInterval(0, 9000));
-        assertEquals(300, heatmapChartService.calculateTimeInterval(0, 15000));
-        assertEquals(200, heatmapChartService.calculateTimeInterval(10000, 15000));
-        assertEquals(6020, heatmapChartService.calculateTimeInterval(10000, 305000));
+        assertEquals(200, ElapsedTimeBucketInfo.of(0, 9000).timeInterval());
+        assertEquals(300, ElapsedTimeBucketInfo.of(0, 15000).timeInterval());
+        assertEquals(200, ElapsedTimeBucketInfo.of(10000, 15000).timeInterval());
+        assertEquals(6020, ElapsedTimeBucketInfo.of(10000, 305000).timeInterval());
 
         int min = 100;
         int max = 133333;
@@ -156,7 +156,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(0, 10000);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(0, 10000);
         assertEquals(200, elapsedTimeBucketInfo.timeInterval());
         assertEquals(200, elapsedTimeBucketInfo.min());
         assertEquals(10000, elapsedTimeBucketInfo.max());
@@ -167,7 +167,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest2() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(133, 11234);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(133, 11234);
         assertEquals(226, elapsedTimeBucketInfo.timeInterval());
         assertEquals(133, elapsedTimeBucketInfo.min());
         assertEquals(11234, elapsedTimeBucketInfo.max());
@@ -178,7 +178,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest3() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(300, 10000);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(300, 10000);
         assertEquals(200, elapsedTimeBucketInfo.timeInterval());
         assertEquals(300, elapsedTimeBucketInfo.min());
         assertEquals(10000, elapsedTimeBucketInfo.max());
@@ -189,7 +189,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest4() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(355, 54123);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(355, 54123);
         assertEquals(1097, elapsedTimeBucketInfo.timeInterval());
         assertEquals(355, elapsedTimeBucketInfo.min());
         assertEquals(54123, elapsedTimeBucketInfo.max());
