@@ -34,11 +34,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>a chunk carrying usage (always the final chunk when include_usage is requested),</li>
  *   <li>finish_reason seen for every requested choice, when include_usage was not requested,</li>
  *   <li>the caller closing the stream (status=closed if the final chunk never arrived),</li>
- *   <li>an exception thrown by the observed transform, i.e. the chunk's JSON mapping or validation (status=error).</li>
+ *   <li>an exception thrown by the observed transform, i.e. the chunk's JSON mapping or validation (status=error),</li>
+ *   <li>an exception that the SDK throws while it reads the stream: an I/O failure, an SSE error event
+ *   (status=error). It is thrown under the observed transform, and seen by {@link FailureObservingStreamResponse}.</li>
  * </ul>
  * Completion therefore does not depend on the caller remembering to close the stream.
- * I/O failures and SSE error events are thrown by the SDK's SSE reader before the observed transform runs,
- * so they are not seen here; such a stream completes as closed when the caller closes it.
  */
 public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
     private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiStreamState.class);

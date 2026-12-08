@@ -25,7 +25,7 @@ import kotlin.jvm.functions.Function1;
  * caller receives (a RawMessageStreamEvent) passes through {@link AnthropicStreamState#onEvent}.
  * Exceptions from the original transform (JSON mapping or validation errors on an event) are recorded and
  * rethrown unchanged. I/O failures and SSE error events are thrown by the SDK's SSE reader before this
- * transform runs, so they never reach it.
+ * transform runs, so they never reach it: {@link FailureObservingStreamResponse} observes them.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 public final class EventObservingTransform implements Function1<Object, Object> {

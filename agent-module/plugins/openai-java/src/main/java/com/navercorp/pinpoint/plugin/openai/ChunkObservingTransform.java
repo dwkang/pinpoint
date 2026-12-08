@@ -25,7 +25,7 @@ import kotlin.jvm.functions.Function1;
  * caller receives (a ChatCompletionChunk) passes through {@link OpenAiStreamState#onChunk}.
  * Exceptions from the original transform (JSON mapping or validation errors on a chunk) are recorded and
  * rethrown unchanged. I/O failures and SSE error events are thrown by the SDK's SSE reader before this
- * transform runs, so they never reach it.
+ * transform runs, so they never reach it: {@link FailureObservingStreamResponse} observes them.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 public final class ChunkObservingTransform implements Function1<Object, Object> {

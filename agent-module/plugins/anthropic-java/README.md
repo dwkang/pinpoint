@@ -33,13 +33,18 @@ A Messages stream is `message_start`, content blocks (`content_block_start` / `_
 1. `message_stop`;
 2. `close()` on the stream (`status=closed` if `message_delta` never arrived);
 3. an exception thrown by the observed (outermost) transform: the event's JSON mapping, or `validate()` when
-   `responseValidation=true` (`status=error`).
+   `responseValidation=true` (`status=error`);
+4. an exception that the SDK throws while it reads the stream: an I/O failure, an SSE `error` event such as
+   `overloaded_error` (`status=error`, with the exception and `error.type`).
 
 So completion does not depend on the caller closing the stream (`stream().forEach(...)` without
 try-with-resources is common). `ping` events are dropped by the SDK and not counted.
 
-I/O failures and SSE `error` events (e.g. `overloaded_error`) are thrown by the SDK's SSE reader, upstream of the
-observed transform. They reach the caller but not the plugin (see Known limitations).
+I/O failures and SSE `error` events are thrown by the SDK's SSE reader, upstream of the observed transform, which
+never sees them. So when `stream()` is called the plugin also swaps the stream that the outermost wrapper maps (its
+captured `$this_map`) for a `FailureObservingStreamResponse`: it hands the SDK's elements on, and passes what reading
+the next one throws to the stream state before rethrowing it as it is. Only reading is observed: an exception of the
+caller's own code that consumes the stream is thrown above it, and does not fail the call.
 
 ### Recording a completion event
 
@@ -154,10 +159,11 @@ and latest 3.x (no sampling parameters). They need the agent built in `agent-mod
 | stream, caller stops after 2 events | `status=closed`, `events=2`, input tokens of `message_start`, no output tokens, no TTFT |
 | stream with `responseValidation=true`, gateway base URL | two nested `StreamResponseKt$map$1`, the outer one observed; destination `llm-gateway.example.com:8443` |
 | async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id |
-| SSE `error` event mid-stream | `status=closed`, `events=2`, no exception (known limitation) |
+| SSE `error` event mid-stream | `status=error` with the `SseException` and `error.type`, when it is thrown; `events=2`; later `close()` is a no-op |
 
 `javap` on anthropic-java-core 2.0.0 – 3.15.0 confirmed that `StreamResponseKt$map$1` has
-`final kotlin.jvm.functions.Function1 $transform` and `stream()` reads it on every call; both service
+`final kotlin.jvm.functions.Function1 $transform` and `final StreamResponse $this_map`, and `stream()` reads them on
+every call; both service
 implementations have a private `clientOptions` field and the intercepted descriptors; every SDK method the plugin
 calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0+) and
 `MessageCreateParams.temperature()/topP()/topK()` (removed in 3.0.0), which are called behind a flag that the first
@@ -168,9 +174,10 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
 * Calling the **raw-response API** (`withRawResponse().create(...)`) directly is not traced.
 * Completion events are recorded at the moment of completion. The stream/async duration is in
   `gen_ai.client.operation.duration`, not in the event's own elapsed time.
-* I/O failures and SSE `error` events mid-stream are not recorded as `status=error`. The stream is recorded as
-  `closed`, without the exception, when the caller closes the `StreamResponse`, and not at all if it is never closed
-  (closing only the `java.util.stream.Stream` returned by `stream()` does not count).
+* A stream that the caller abandons before its end without closing the `StreamResponse` is not recorded at all, and
+  neither is its call (closing only the `java.util.stream.Stream` returned by `stream()` does not count). An exception
+  of the caller's own code that consumes the stream does not fail the call: the stream is `closed` when the caller
+  closes it.
 * `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first `content_block_delta`, so it
   includes any delay before the caller starts consuming.
 * With the SDK's own OpenTelemetry tracing turned on (3.x, `OpenTelemetryOptions` with a tracer provider), the SDK wraps

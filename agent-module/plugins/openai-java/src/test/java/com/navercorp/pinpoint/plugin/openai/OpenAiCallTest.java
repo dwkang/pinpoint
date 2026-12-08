@@ -16,6 +16,7 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.openai.core.http.StreamResponse;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
@@ -28,10 +29,20 @@ import kotlin.jvm.functions.Function1;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.concurrent.CompletionException;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -143,5 +154,99 @@ public class OpenAiCallTest {
         // seconds to the millisecond: the server reads gen_ai.client.operation.duration back in milliseconds
         assertEquals(1.234d, OpenAiAttributes.toSeconds(1_234_567_890L));
         assertEquals(0d, OpenAiAttributes.toSeconds(-5L));
+    }
+
+    /**
+     * What the SDK throws while it reads the stream (an I/O failure, an SSE error event) fails the call, and reaches
+     * the caller as it is.
+     */
+    @Test
+    public void streamReadFailureFailsTheCall() {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, true,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final IOException readFailure = new IOException("connection reset");
+        final FakeStreamResponse source = new FakeStreamResponse(Arrays.<Object>asList("chunk-1", "chunk-2"), readFailure);
+        final FailureObservingStreamResponse observed = new FailureObservingStreamResponse(source, state);
+        final List<Object> read = new ArrayList<>();
+
+        assertSame(readFailure, assertThrows(IOException.class, () -> observed.stream().forEach(read::add)));
+
+        assertEquals(Arrays.<Object>asList("chunk-1", "chunk-2"), read);
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+        state.record(recorder);
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(OpenAiConstants.ERROR_TYPE, IOException.class.getName());
+        verify(recorder).recordException(true, readFailure);
+    }
+
+    /**
+     * An exception of the caller's code that consumes the stream is not the call's, and closing goes to the source.
+     */
+    @Test
+    public void streamConsumerFailureIsNotTheCalls() {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, true,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final FakeStreamResponse source = new FakeStreamResponse(Arrays.<Object>asList("chunk-1", "chunk-2"), null);
+        final FailureObservingStreamResponse observed = new FailureObservingStreamResponse(source, state);
+        final RuntimeException consumerFailure = new RuntimeException("caller");
+        final Stream<Object> stream = observed.stream();
+
+        assertSame(consumerFailure, assertThrows(RuntimeException.class, () -> stream.forEach(chunk -> {
+            throw consumerFailure;
+        })));
+
+        assertFalse(state.isCompleted());
+        stream.close();
+        assertTrue(source.streamClosed);
+        observed.close();
+        assertTrue(source.closed);
+    }
+
+    /** The SDK's stream: its elements, then the failure of reading the next one. */
+    private static final class FakeStreamResponse implements StreamResponse<Object> {
+        private final List<Object> elements;
+        private final Throwable readFailure;
+        private boolean streamClosed;
+        private boolean closed;
+
+        private FakeStreamResponse(List<Object> elements, Throwable readFailure) {
+            this.elements = elements;
+            this.readFailure = readFailure;
+        }
+
+        @Override
+        public Stream<Object> stream() {
+            final Iterator<Object> iterator = elements.iterator();
+            final Iterator<Object> failing = new Iterator<Object>() {
+                @Override
+                public boolean hasNext() {
+                    if (iterator.hasNext()) {
+                        return true;
+                    }
+                    if (readFailure != null) {
+                        // undeclared, as the SDK's Kotlin code throws an IOException
+                        throw FakeStreamResponse.<RuntimeException>sneakyThrow(readFailure);
+                    }
+                    return false;
+                }
+
+                @Override
+                public Object next() {
+                    return iterator.next();
+                }
+            };
+            return StreamSupport.stream(Spliterators.spliteratorUnknownSize(failing, Spliterator.ORDERED), false)
+                    .onClose(() -> streamClosed = true);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T extends Throwable> T sneakyThrow(Throwable th) throws T {
+            throw (T) th;
+        }
     }
 }

@@ -36,7 +36,7 @@ $ ./mvnw -pl agent-module/agent-testweb/spring-boot2/openai-java-plugin-testweb 
 | `/chat/stream` | `createStreaming` in try-with-resources | OPENAI_INTERNAL `status=completed` on `finish_reason` |
 | `/chat/stream-early-close` | stops after 2 chunks | OPENAI_INTERNAL `status=closed`, `chunks=2` |
 | `/chat/stream-azure` | Azure resource URL, `responseValidation=true` | destination `my-resource.openai.azure.com` |
-| `/chat/stream-error-event` | SSE `error` event after 2 chunks | `status=closed` without the exception (known limitation) |
+| `/chat/stream-error-event` | SSE `error` event after 2 chunks | OPENAI_INTERNAL `status=error` with the exception, `chunks=2` |
 
 The agent runs with `-Dprofiler.okhttp.enable=false` (`pinpoint.agent.jvmargument` in the pom). The SDK sends its
 requests through OkHttp, and the okhttp plugin would otherwise add OK_HTTP_CLIENT events under each OPENAI event,

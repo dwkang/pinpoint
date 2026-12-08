@@ -36,7 +36,7 @@ $ ./mvnw -pl agent-module/agent-testweb/spring-boot2/anthropic-java-plugin-testw
 | `/messages/stream-tool-use` | `createStreaming` with a `tool_use` block, try-with-resources | ANTHROPIC_INTERNAL `status=completed`, `tool_use=1` |
 | `/messages/stream-early-close` | stops after 2 events | ANTHROPIC_INTERNAL `status=closed`, `events=2` |
 | `/messages/stream-gateway` | gateway base URL, `responseValidation=true` | destination `llm-gateway.example.com` |
-| `/messages/stream-error-event` | SSE `error` event after 2 events | `status=closed` without the exception (known limitation) |
+| `/messages/stream-error-event` | SSE `error` event after 2 events | ANTHROPIC_INTERNAL `status=error` with the exception, `events=2` |
 
 The agent runs with `-Dprofiler.okhttp.enable=false` (`pinpoint.agent.jvmargument` in the pom). The SDK sends its
 requests through OkHttp, and the okhttp plugin would otherwise add OK_HTTP_CLIENT events under each ANTHROPIC event,
