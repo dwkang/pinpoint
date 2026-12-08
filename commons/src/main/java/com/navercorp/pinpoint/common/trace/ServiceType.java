@@ -172,7 +172,7 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  *
  * <h3>LLM (3000 ~ 3999) Slow Histogram</h3>
  * <table>
- * <tr><td>3000</td><td><i>RESERVED</i> generic LLM</td></tr>
+ * <tr><td>3000</td><td>LLM</td></tr>
  * <tr><td>3100</td><td>OPENAI</td></tr>
  * <tr><td>3101</td><td>OPENAI_INTERNAL</td></tr>
  * <tr><td>3200</td><td>ANTHROPIC</td></tr>
@@ -413,6 +413,11 @@ public interface ServiceType {
     // DB 2000
     ServiceType UNKNOWN_DB = of(2050, "UNKNOWN_DB", TERMINAL, INCLUDE_DESTINATION_ID);
     ServiceType UNKNOWN_DB_EXECUTE_QUERY = of(2051, "UNKNOWN_DB_EXECUTE_QUERY", "UNKNOWN_DB", TERMINAL, RECORD_STATISTICS, INCLUDE_DESTINATION_ID);
+
+    // LLM 3000
+    // An LLM call of a provider without a type of its own (the plugin types OPENAI 3100 and ANTHROPIC 3200 have the
+    // same properties), mapped from the GenAI attributes of an OTel span by the otlptrace collector.
+    ServiceType LLM = of(3000, "LLM", TERMINAL, RECORD_STATISTICS, INCLUDE_DESTINATION_ID);
 
     // Internal method
     // FIXME it's not clear to put internal method here. but do that for now.
