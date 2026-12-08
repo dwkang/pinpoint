@@ -295,19 +295,17 @@ public interface AnnotationKey {
     // carries one, so a call-tree child row per span would be pure noise. The web surfaces it as
     // a dedicated Scope row (RecordFactory.getScope) that the frontend lifts into a row icon.
     AnnotationKey OPENTELEMETRY_SCOPE = AnnotationKeyFactory.of(408, "Scope");
-    // GenAI (LLM call) semconv promotion, attached by the otlptrace collector's OtlpGenAiRecorder.
-    // The model that served the call: gen_ai.response.model (the model that actually responded,
-    // which may differ from the requested alias) wins over gen_ai.request.model.
+    // GenAI (LLM call) summaries the otlptrace collector recorded before it recorded the structured keys below
+    // (412~425) instead. Not recorded any more: kept so the traces stored with them still show them.
+    // The model that served the call: gen_ai.response.model, else gen_ai.request.model.
     AnnotationKey GEN_AI_MODEL = AnnotationKeyFactory.of(409, "gen_ai.model", VIEW_IN_RECORD_SET);
-    // Token usage summary composed from the gen_ai.usage.* attributes (bare nonstandard token
-    // keys as fallback), e.g. "in:1200 out:340 cache_r:5000 cache_w:0" — present parts only.
+    // Token usage summary, e.g. "in:1200 out:340 cache_r:5000 cache_w:0" — present parts only.
     AnnotationKey GEN_AI_USAGE = AnnotationKeyFactory.of(410, "gen_ai.usage", VIEW_IN_RECORD_SET);
-    // Time to first token, e.g. "2659 ms". Kept separate from GEN_AI_USAGE: usage is the token
-    // namespace and a time value inside it would read as a token count. Source is the bare
-    // ttft_ms key (Claude Code) — OTel semconv defines TTFT only as a metric, not a span attribute.
+    // Time to first token, e.g. "2659 ms".
     AnnotationKey GEN_AI_TTFT = AnnotationKeyFactory.of(411, "gen_ai.ttft", VIEW_IN_RECORD_SET);
 
-    // OpenTelemetry GenAI semantic-convention attributes recorded by the LLM SDK plugins (openai-java, anthropic-java).
+    // OpenTelemetry GenAI semantic-convention attributes recorded by the LLM SDK plugins (openai-java, anthropic-java),
+    // and from the GenAI attributes of an OTel span by the otlptrace collector (OtlpGenAiRecorder).
     // Defined once here because a code and a name can be registered only once, while every provider records them.
     // Provider-specific values stay in each plugin's type-provider.yml (openai.*, anthropic.*).
     // A plugin records each LLM call on the span event that completes it: the request event of a synchronous call, or

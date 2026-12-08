@@ -1279,51 +1279,71 @@ class OtlpTraceSpanEventMapperTest {
     }
 
     // =======================================================================
-    // map() — GenAI annotation promotion (gen_ai.model / gen_ai.usage)
+    // map() — GenAI annotation promotion (structured gen_ai.* keys)
     // =======================================================================
-
-    private static final int GEN_AI_MODEL =
-            com.navercorp.pinpoint.common.trace.AnnotationKey.GEN_AI_MODEL.getCode();
-
-    private static final int GEN_AI_USAGE =
-            com.navercorp.pinpoint.common.trace.AnnotationKey.GEN_AI_USAGE.getCode();
 
     @Test
     void map_genAi_claudeCodeShape_kindUnspecified() {
-        // Claude Code fixture: an llm_request child span — kind=0 (UNSPECIFIED), semconv model
-        // key, bare nonstandard token keys (see the otel-console dump this mirrors).
+        // Claude Code fixture: an llm_request child span — gen_ai.system, semconv model key,
+        // bare nonstandard token keys and ttft_ms.
         Span span = span(Span.SpanKind.SPAN_KIND_UNSPECIFIED,
+                kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_SYSTEM, strVal("anthropic")),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL, strVal("claude-sonnet-4-5")),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_INPUT_TOKENS, intVal(1200)),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_OUTPUT_TOKENS, intVal(340)),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_READ_TOKENS, intVal(5000)),
                 kv(OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS, intVal(0)),
-                kv("gen_ai.response.finish_reasons", strVal("end_turn")));
+                kv(OtlpTraceConstants.ATTRIBUTE_KEY_TTFT_MS, intVal(2659)),
+                kv("gen_ai.response.finish_reasons", strVal("end_turn")),
+                kv("speed", strVal("normal")));
 
         SpanEventBo event = mapSingle(span);
 
         // unclassified kind keeps the INTERNAL_METHOD fallback — the promotion is annotation-only
         assertThat(event.getServiceType()).isEqualTo(ServiceType.INTERNAL_METHOD.getCode());
-        assertThat(findAnnotation(event, GEN_AI_MODEL)).isEqualTo("claude-sonnet-4-5");
-        // bare Anthropic-style input excludes the cache → "in" normalized to the semconv meaning
-        assertThat(findAnnotation(event, GEN_AI_USAGE)).isEqualTo("in:6200 out:340 cache_r:5000 cache_w:0");
-        // consumed keys leave the raw attribute list; non-promoted gen_ai keys survive
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_PROVIDER_NAME.getCode())).isEqualTo("anthropic");
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_REQUEST_MODEL.getCode())).isEqualTo("claude-sonnet-4-5");
+        // bare Anthropic-style input excludes the cache → normalized to the semconv meaning
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS.getCode())).isEqualTo(6200L);
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS.getCode())).isEqualTo(340L);
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS.getCode())).isEqualTo(5000L);
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS.getCode())).isEqualTo(0L);
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK.getCode())).isEqualTo(2.659d);
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS.getCode())).isEqualTo("end_turn");
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_STATUS.getCode())).isEqualTo("completed");
+        // consumed keys leave the raw attribute list; non-promoted keys survive
         assertThat(attributeKeys(event))
                 .doesNotContain(
+                        OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_SYSTEM,
                         OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL,
                         OtlpTraceConstants.ATTRIBUTE_KEY_INPUT_TOKENS,
                         OtlpTraceConstants.ATTRIBUTE_KEY_OUTPUT_TOKENS,
                         OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_READ_TOKENS,
-                        OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS)
-                .contains("gen_ai.response.finish_reasons");
+                        OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS,
+                        OtlpTraceConstants.ATTRIBUTE_KEY_TTFT_MS,
+                        "gen_ai.response.finish_reasons")
+                .contains("speed");
     }
 
     @Test
     void map_genAi_absent_noAnnotations() {
         SpanEventBo event = mapSingle(span(Span.SpanKind.SPAN_KIND_UNSPECIFIED));
 
-        assertThat(findAnnotation(event, GEN_AI_MODEL)).isNull();
-        assertThat(findAnnotation(event, GEN_AI_USAGE)).isNull();
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_PROVIDER_NAME.getCode())).isNull();
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_STATUS.getCode())).isNull();
+    }
+
+    @Test
+    void map_genAi_errorStatus_statusError() {
+        Span span = errorClientSpan(Status.StatusCode.STATUS_CODE_ERROR, "rate limited",
+                new KeyValue[]{kv(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_PROVIDER_NAME, strVal("openai")),
+                        kv(OtlpTraceConstants.ATTRIBUTE_KEY_ERROR_TYPE, strVal("429"))});
+
+        SpanEventBo event = mapSingle(span);
+
+        assertThat(event.hasException()).isTrue();
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_STATUS.getCode())).isEqualTo("error");
+        assertThat(findAnnotation(event, AnnotationKey.ERROR_TYPE.getCode())).isEqualTo("429");
     }
 
     @Test
@@ -1336,8 +1356,8 @@ class OtlpTraceSpanEventMapperTest {
 
         SpanEventBo event = mapSingle(span);
 
-        assertThat(findAnnotation(event, GEN_AI_MODEL)).isEqualTo("gpt-oss-120b");
-        assertThat(findAnnotation(event, GEN_AI_USAGE)).isEqualTo("in:10");
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_RESPONSE_MODEL.getCode())).isEqualTo("gpt-oss-120b");
+        assertThat(findAnnotation(event, AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS.getCode())).isEqualTo(10L);
         assertThat(event.getServiceType()).isEqualTo(ServiceType.OPENTELEMETRY_CLIENT.getCode());
     }
 }

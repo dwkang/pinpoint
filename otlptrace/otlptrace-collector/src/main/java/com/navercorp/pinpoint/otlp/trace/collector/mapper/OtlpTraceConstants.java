@@ -138,15 +138,19 @@ public class OtlpTraceConstants {
     // NAME (io.grpc Status.getCode().name()); the OTel numeric code is translated accordingly
     // by OtlpGrpcStatusResolver.
     public static final int ANNOTATION_KEY_GRPC_STATUS = 160;
-    // GenAI (LLM) semconv, promoted to the gen_ai.model (409) / gen_ai.usage (410) annotations
-    // by OtlpGenAiRecorder. Model: response.model is the model that actually served the call
-    // (may differ from the requested alias) and wins over request.model. Tokens: current semconv
-    // names input_tokens/output_tokens, the pre-rename semconv used prompt_tokens/completion_tokens,
-    // and Claude Code emits bare nonstandard keys (input_tokens/output_tokens/cache_read_tokens/
-    // cache_creation_tokens). The GenAI semconv (semantic-conventions-genai, Development) names
-    // the cache pair gen_ai.usage.cache_read.input_tokens / gen_ai.usage.cache_write.input_tokens.
+    // GenAI (LLM) semconv, promoted by OtlpGenAiRecorder to the structured gen_ai.* annotations the
+    // LLM SDK plugins record (AnnotationKey 412~425). Provider: gen_ai.provider.name, before the
+    // deprecated gen_ai.system it replaced (Claude Code still emits only gen_ai.system). Tokens:
+    // current semconv names input_tokens/output_tokens, the pre-rename semconv used
+    // prompt_tokens/completion_tokens, and Claude Code emits bare nonstandard keys
+    // (input_tokens/output_tokens/cache_read_tokens/cache_creation_tokens). The GenAI semconv
+    // (semantic-conventions-genai, Development) names the cache pair
+    // gen_ai.usage.cache_read.input_tokens / gen_ai.usage.cache_write.input_tokens.
     // Only the key actually consumed is filtered from the raw attributes — non-promoted variants
     // survive.
+    public static final String ATTRIBUTE_KEY_GEN_AI_PROVIDER_NAME = "gen_ai.provider.name";
+    public static final String ATTRIBUTE_KEY_GEN_AI_SYSTEM = "gen_ai.system";
+    public static final String ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME = "gen_ai.operation.name";
     public static final String ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL = "gen_ai.response.model";
     public static final String ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL = "gen_ai.request.model";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens";
@@ -155,20 +159,19 @@ public class OtlpTraceConstants {
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_OUTPUT_TOKENS = "gen_ai.usage.output_tokens";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_COMPLETION_TOKENS = "gen_ai.usage.completion_tokens";
     public static final String ATTRIBUTE_KEY_OUTPUT_TOKENS = "output_tokens";
-    // Some SDKs report only the total; consumed only when neither the input nor the output half
-    // resolved — next to them a total is a derived duplicate and survives raw.
-    public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_TOTAL_TOKENS = "gen_ai.usage.total_tokens";
     // Prompt-cache token counts. Semconv: cache_read / cache_write are subsets of input_tokens
     // (input_tokens "SHOULD include all types of input tokens, including cached tokens"). The
     // bare Claude Code pair follows the Anthropic API instead, where input_tokens EXCLUDES the
-    // cached tokens — OtlpGenAiRecorder normalizes the usage line to the semconv meaning.
+    // cached tokens — OtlpGenAiRecorder normalizes the input tokens to the semconv meaning.
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS = "gen_ai.usage.cache_read.input_tokens";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS = "gen_ai.usage.cache_write.input_tokens";
     public static final String ATTRIBUTE_KEY_CACHE_READ_TOKENS = "cache_read_tokens";
     public static final String ATTRIBUTE_KEY_CACHE_CREATION_TOKENS = "cache_creation_tokens";
-    // Time to first token in milliseconds — bare nonstandard key emitted by Claude Code. OTel
-    // semconv has no span-attribute counterpart (only the gen_ai.server.time_to_first_token
-    // metric), so the ladder is this single key until one is standardized.
+    // string[], one reason per choice.
+    public static final String ATTRIBUTE_KEY_GEN_AI_RESPONSE_FINISH_REASONS = "gen_ai.response.finish_reasons";
+    // Time to the first chunk of a stream: the semconv span attribute in seconds (double), then
+    // the bare nonstandard ttft_ms (milliseconds) emitted by Claude Code.
+    public static final String ATTRIBUTE_KEY_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk";
     public static final String ATTRIBUTE_KEY_TTFT_MS = "ttft_ms";
     // OTel HTTP server semconv: the matched route template (low-cardinality, e.g. "/users/{id}").
     // Takes precedence over url.path/http.url/http.target so the rpc field groups by endpoint
