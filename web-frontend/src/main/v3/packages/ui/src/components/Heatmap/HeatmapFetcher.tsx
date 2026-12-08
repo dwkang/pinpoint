@@ -79,6 +79,7 @@ export const HeatmapFetcher = ({
       )}?${convertParamsToQueryString({
         from: searchParameters.from,
         to: searchParameters.to,
+        agentId,
       })}${getNodeCategoryQueryString(isLlmNode)}`,
       '_blank',
     );
@@ -93,6 +94,7 @@ export const HeatmapFetcher = ({
       )}&${getTransactionListQueryString({
         ...area,
         checkedLegends,
+        agentId,
       })}${getNodeCategoryQueryString(isLlmNode)}`,
     );
   };

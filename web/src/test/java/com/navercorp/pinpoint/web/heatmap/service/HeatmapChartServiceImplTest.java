@@ -75,6 +75,13 @@ class HeatmapChartServiceImplTest {
     }
 
     @Test
+    void singleElapsedBucketHasOneUpperBound() {
+        ElapsedTimeBucketInfo buckets = ElapsedTimeBucketInfo.of(0, 200);
+        assertEquals(List.of(200), buckets.bucketList());
+        assertEquals(200, buckets.findLargestMultipleBelow());
+    }
+
+    @Test
     public void getHeatmapDataFromAgentTable_agentLevel() {
         TimeWindow timeWindow = newTimeWindow();
         long slot = timeWindow.refineTimestamp(1788447600000L);

@@ -6,11 +6,11 @@ import { convertParamsToQueryString } from '@pinpoint-fe/ui/src/utils';
 const getQueryString = (queryParams: Partial<HeatmapDrag.Parameters>, isLlmNode?: boolean) => {
   if (queryParams.application) {
     // an LLM node is the destination of its calls: the llmStat API names it destinationId
-    const { application, ...params } = queryParams;
+    const { application, agentId, ...params } = queryParams;
     return (
       '?' +
       convertParamsToQueryString(
-        isLlmNode ? { ...params, destinationId: application } : queryParams,
+        isLlmNode ? { ...params, destinationId: application, serverAddress: agentId } : queryParams,
       )
     );
   }

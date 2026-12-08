@@ -15,6 +15,10 @@
 
 package com.navercorp.pinpoint.web.scatter.vo;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 /**
  * @author Taejin Koo
  */
@@ -23,15 +27,21 @@ public class DotAgentInfo {
     private final String agentId;
     private final String transactionAgentId;
     private final long transactionAgentStartTime;
+    private final @Nullable String serverAddress;
 
     public DotAgentInfo(Dot dot) {
-        this(dot.getAgentId(), dot.getTransactionId().toString(), 0);
+        this(dot.getAgentId(), dot.getTransactionId().toString(), 0, dot.getServerAddress());
     }
 
     public DotAgentInfo(String agentId, String transactionAgentId, long transactionAgentStartTime) {
+        this(agentId, transactionAgentId, transactionAgentStartTime, null);
+    }
+
+    private DotAgentInfo(String agentId, String transactionAgentId, long transactionAgentStartTime, @Nullable String serverAddress) {
         this.agentId = agentId;
         this.transactionAgentId = transactionAgentId;
         this.transactionAgentStartTime = transactionAgentStartTime;
+        this.serverAddress = serverAddress;
     }
 
     public String getAgentId() {
@@ -46,6 +56,10 @@ public class DotAgentInfo {
         return transactionAgentStartTime;
     }
 
+    public @Nullable String getServerAddress() {
+        return serverAddress;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -57,13 +71,10 @@ public class DotAgentInfo {
 
         DotAgentInfo that = (DotAgentInfo) o;
 
-        if (agentId != null ? !agentId.equals(that.getAgentId()) : that.getAgentId() != null) {
-            return false;
-        }
-        if (transactionAgentStartTime != that.getTransactionAgentStartTime()) {
-            return false;
-        }
-        return transactionAgentId != null ? transactionAgentId.equals(that.getTransactionAgentId()) : that.getTransactionAgentId() == null;
+        return transactionAgentStartTime == that.transactionAgentStartTime
+                && Objects.equals(agentId, that.agentId)
+                && Objects.equals(transactionAgentId, that.transactionAgentId)
+                && Objects.equals(serverAddress, that.serverAddress);
     }
 
     @Override
@@ -71,7 +82,7 @@ public class DotAgentInfo {
         int result = agentId != null ? agentId.hashCode() : 0;
         result = 31 * result + (transactionAgentId != null ? transactionAgentId.hashCode() : 0);
         result = 31 * result + Long.hashCode(transactionAgentStartTime);
-        return result;
+        return 31 * result + Objects.hashCode(serverAddress);
     }
 
 }

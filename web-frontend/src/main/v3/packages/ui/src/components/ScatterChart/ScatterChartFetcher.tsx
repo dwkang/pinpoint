@@ -14,7 +14,7 @@ import {
   useRequestService,
 } from '@pinpoint-fe/ui/src/hooks';
 import { scatterDataAtom } from '@pinpoint-fe/ui/src/atoms';
-import { useAtom } from 'jotai';
+import { useSetAtom } from 'jotai';
 import { ScatterChartCore, ScatterChartCoreProps, ScatterChartHandle } from './core';
 import { useStoragedAxisY } from './core/useStoragedAxisY';
 
@@ -55,7 +55,7 @@ export const ScatterChartFetcher = ({
     requestServiceName,
     isLlmNode,
   );
-  const [scatterData, setScatterData] = useAtom(scatterDataAtom);
+  const setScatterData = useSetAtom(scatterDataAtom);
 
   React.useEffect(() => {
     if (isScatterMounted) {
@@ -82,8 +82,8 @@ export const ScatterChartFetcher = ({
 
   React.useEffect(() => {
     if (!isLoading && data) {
-      setScatterData(data);
-      scatterRef?.current?.render(scatterData.curr[agentId] || []);
+      const points = setScatterData(data);
+      scatterRef.current?.render(points?.[agentId] || []);
     }
   }, [data, isLoading]);
 
@@ -115,6 +115,7 @@ export const ScatterChartFetcher = ({
               )}?${convertParamsToQueryString({
                 from: searchParameters.from,
                 to: searchParameters.to,
+                agentId: agentId === SCATTER_DATA_TOTAL_KEY ? undefined : agentId,
               })}${getNodeCategoryQueryString(isLlmNode)}`,
               '_blank',
             );

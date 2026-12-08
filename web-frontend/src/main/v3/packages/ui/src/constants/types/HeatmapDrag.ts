@@ -3,6 +3,8 @@ import { Transaction } from './Transaction';
 export namespace HeatmapDrag {
   export interface Parameters {
     application: string;
+    serviceTypeName?: string;
+    agentId?: string;
     x1: number;
     x2: number;
     y1: number;

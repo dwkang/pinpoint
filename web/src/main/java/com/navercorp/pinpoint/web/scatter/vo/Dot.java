@@ -19,6 +19,7 @@ package com.navercorp.pinpoint.web.scatter.vo;
 import tools.jackson.databind.annotation.JsonSerialize;
 import com.navercorp.pinpoint.common.server.trace.ServerTraceId;
 import com.navercorp.pinpoint.web.view.DotSerializer;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -45,6 +46,7 @@ public class Dot {
     private final int elapsedTime;
     private final int exceptionCode;
     private final String agentId;
+    private final @Nullable String serverAddress;
 
     /**
      * 
@@ -54,8 +56,14 @@ public class Dot {
      * @param exceptionCode 0 : success, 1 : error
      */
     public Dot(ServerTraceId transactionId, long acceptedTime, int elapsedTime, int exceptionCode, String agentId) {
+        this(transactionId, acceptedTime, elapsedTime, exceptionCode, agentId, null);
+    }
+
+    public Dot(ServerTraceId transactionId, long acceptedTime, int elapsedTime, int exceptionCode, String agentId,
+               @Nullable String serverAddress) {
         this.transactionId = Objects.requireNonNull(transactionId, "transactionId");
         this.agentId = Objects.requireNonNull(agentId, "agentId");
+        this.serverAddress = serverAddress;
 
         this.acceptedTime = acceptedTime;
         this.elapsedTime = elapsedTime;
@@ -89,6 +97,10 @@ public class Dot {
 
     public String getAgentId() {
         return agentId;
+    }
+
+    public @Nullable String getServerAddress() {
+        return serverAddress;
     }
 
     @Override

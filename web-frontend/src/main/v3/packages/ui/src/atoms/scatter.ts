@@ -3,19 +3,11 @@ import { atom } from 'jotai';
 import {
   FilteredMapType as FilteredMap,
   GetScatter,
-  SCATTER_DATA_TOTAL_KEY,
   ScatterDataByAgent,
 } from '@pinpoint-fe/ui/src/constants';
 import { getScatterData, getMergedKeys } from '@pinpoint-fe/ui/src/utils';
 
-const scatterDataRootAtom = atom<ScatterDataByAgent>({
-  curr: {
-    [SCATTER_DATA_TOTAL_KEY]: [],
-  },
-  acc: {
-    [SCATTER_DATA_TOTAL_KEY]: [],
-  },
-});
+const scatterDataRootAtom = atom<ScatterDataByAgent>(getScatterData());
 
 export const scatterDataAtom = atom(
   (get) => {
@@ -26,16 +18,9 @@ export const scatterDataAtom = atom(
       const prevData = get(scatterDataRootAtom);
       const result = getScatterData(newData, prevData);
       set(scatterDataRootAtom, result);
+      return result.curr;
     } else {
-      set(scatterDataRootAtom, {
-        curr: {
-          [SCATTER_DATA_TOTAL_KEY]: [],
-        },
-        acc: {
-          [SCATTER_DATA_TOTAL_KEY]: [],
-        },
-        dateRange: undefined,
-      });
+      set(scatterDataRootAtom, getScatterData());
     }
   },
 );
