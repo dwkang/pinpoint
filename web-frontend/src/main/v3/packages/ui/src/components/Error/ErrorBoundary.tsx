@@ -17,6 +17,7 @@ export const ErrorBoundary = ({
   children,
   errorMessage,
   resetKeys,
+  onReset,
 }: ErrorBoundaryProps) => {
   const { t } = useTranslation();
   const { search } = useSearchParameters();
@@ -26,6 +27,7 @@ export const ErrorBoundary = ({
     // 단일 출처로 담당한다. ErrorBoundary는 인라인 fallback UI만 렌더한다(토스트 중복 방지).
     <ErrorBoundaryComponent
       resetKeys={[search, ...(resetKeys || [])]}
+      onReset={onReset}
       fallbackRender={({ error, resetErrorBoundary }) => {
         if (fallbackRender) {
           return fallbackRender({ error, resetErrorBoundary });
