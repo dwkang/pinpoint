@@ -59,6 +59,7 @@ public class OtlpTraceSpanEventMapper {
     private final OtlpTraceEventMapper eventMapper;
     private final OtlpTraceLinkMapper linkMapper;
     private final OtlpDbSystemTypeResolver dbSystemTypeResolver;
+    private final OtlpGenAiTypeResolver genAiTypeResolver;
     private final OtlpMessagingTypeResolver messagingTypeResolver;
     private final OtlpClientTypeResolver clientTypeResolver;
     private final OtlpEnvoyRecorder envoyRecorder;
@@ -79,6 +80,7 @@ public class OtlpTraceSpanEventMapper {
         this.linkMapper = Objects.requireNonNull(linkMapper, "linkMapper");
         this.dbSystemTypeResolver = new OtlpDbSystemTypeResolver(
                 Objects.requireNonNull(serviceTypeRegistryService, "serviceTypeRegistryService"));
+        this.genAiTypeResolver = new OtlpGenAiTypeResolver(serviceTypeRegistryService);
         this.messagingTypeResolver = Objects.requireNonNull(messagingTypeResolver, "messagingTypeResolver");
         this.clientTypeResolver = Objects.requireNonNull(clientTypeResolver, "clientTypeResolver");
         this.envoyRecorder = Objects.requireNonNull(envoyRecorder, "envoyRecorder");
@@ -113,6 +115,7 @@ public class OtlpTraceSpanEventMapper {
         // the messaging/db collaborators are covered by the static FILTERED_ATTRIBUTE_KEY_SET.
         final Set<String> consumedKeys = new HashSet<>();
 
+        final String llmProvider = genAiTypeResolver.getLlmCallProvider(attributes);
         // Keep the order
         if (isDatabase(attributes)) {
             spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
@@ -130,6 +133,18 @@ public class OtlpTraceSpanEventMapper {
                 spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.SQL.getCode(), statement));
             }
             spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.API.getCode(), getSpanNameOrDefault(span, OtlpTraceMapper.CLIENT_METHOD_NAME)));
+        } else if (llmProvider != null) {
+            // LLM call (GenAI inference span) → the LLM ServiceType of its provider, whatever the
+            // span kind: an LLM node of the server map, as the LLM SDK plugins record it, instead
+            // of an UNKNOWN node behind a CLIENT span or no node at all behind an INTERNAL one.
+            spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
+            spanEventBo.setDestinationId(OtlpGenAiTypeResolver.getDestinationId(attributes, llmProvider));
+            spanEventBo.setServiceType(genAiTypeResolver.resolveServiceType(llmProvider));
+            spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.API.getCode(), getSpanNameOrDefault(span, OtlpTraceMapper.CLIENT_METHOD_NAME)));
+            final String httpUrl = getClientRequestUrl(attributes);
+            if (httpUrl != null) {
+                spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.HTTP_URL.getCode(), httpUrl));
+            }
         } else if (isClient(span)) {
             spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
             spanEventBo.setDestinationId(getClientSpanToDestinationId(attributes, consumedKeys));
