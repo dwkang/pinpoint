@@ -105,76 +105,81 @@ export const LoadChart = ({
       const containerWidth = chartRef.current?.clientWidth ?? 0;
       const gridBottom = getGridBottom(dataKeys, containerWidth);
 
-      chart.setOption({
-        legend: buildBottomLegend(dataKeys),
-        grid: {
-          top: 20,
-          bottom: gridBottom,
-          right: 25,
-          left: 0,
-        },
-        xAxis: {
-          type: 'time',
-          boundaryGap: false,
-          splitNumber: 4,
-          axisLabel: {
-            showMinLabel: true,
-            showMaxLabel: true,
-            fontSize: 10,
-            formatter: (value: number) => {
-              try {
-                return `${formatInTimeZone(value, timezone, 'MM.dd')}\n${formatInTimeZone(
-                  value,
-                  timezone,
-                  'HH:mm',
-                )}`;
-              } catch (error) {
-                return '';
-              }
-            },
+      chart.setOption(
+        {
+          legend: buildBottomLegend(dataKeys),
+          grid: {
+            top: 20,
+            bottom: gridBottom,
+            right: 25,
+            left: 0,
           },
-          zlevel: 1,
-        },
-        yAxis: {
-          type: 'value',
-          min: 0,
-          axisLine: {
-            show: true,
-          },
-          zlevel: 1,
-          splitNumber: 2,
-          axisLabel: {
-            formatter: (value: number): string => abbreviateNumber(value, ['', 'K', 'M', 'G']),
-          },
-          splitLine: {
-            show: true,
-            lineStyle: {
-              type: 'dashed',
-            },
-          },
-        },
-        tooltip: {
-          trigger: 'axis',
-          axisPointer: {
-            type: 'line',
-          },
-          // 0 은 stacked area 버그 때문에 null 로 치환돼 있으므로 tooltip 에선 0 으로 표시하고,
-          // 날짜 헤더는 사용자 지정 타임존을 반영한다.
-          formatter: (params: unknown) =>
-            formatAxisTooltip(params, (value) => addCommas(String(value)), {
-              nullBehavior: 'zero',
-              formatDate: (axisValue) => {
+          xAxis: {
+            type: 'time',
+            boundaryGap: false,
+            splitNumber: 4,
+            axisLabel: {
+              showMinLabel: true,
+              showMaxLabel: true,
+              fontSize: 10,
+              formatter: (value: number) => {
                 try {
-                  return formatInTimeZone(axisValue, timezone, 'MM.dd HH:mm');
+                  return `${formatInTimeZone(value, timezone, 'MM.dd')}\n${formatInTimeZone(
+                    value,
+                    timezone,
+                    'HH:mm',
+                  )}`;
                 } catch (error) {
                   return '';
                 }
               },
-            }),
+            },
+            zlevel: 1,
+          },
+          yAxis: {
+            type: 'value',
+            min: 0,
+            axisLine: {
+              show: true,
+            },
+            zlevel: 1,
+            splitNumber: 2,
+            axisLabel: {
+              formatter: (value: number): string => abbreviateNumber(value, ['', 'K', 'M', 'G']),
+            },
+            splitLine: {
+              show: true,
+              lineStyle: {
+                type: 'dashed',
+              },
+            },
+          },
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: {
+              type: 'line',
+            },
+            // 0 은 stacked area 버그 때문에 null 로 치환돼 있으므로 tooltip 에선 0 으로 표시하고,
+            // 날짜 헤더는 사용자 지정 타임존을 반영한다.
+            formatter: (params: unknown) =>
+              formatAxisTooltip(params, (value) => addCommas(String(value)), {
+                nullBehavior: 'zero',
+                formatDate: (axisValue) => {
+                  try {
+                    return formatInTimeZone(axisValue, timezone, 'MM.dd HH:mm');
+                  } catch (error) {
+                    return '';
+                  }
+                },
+              }),
+          },
+          series,
+          graphic: buildEmptyMessageGraphic(hasData, emptyMessage, { fontSize: 14, top: '30%' }),
         },
-        series,
-        graphic: buildEmptyMessageGraphic(hasData, emptyMessage, { fontSize: 14, top: '30%' }),
-      });
+        // 기본 병합은 시리즈를 이름으로 먼저 맞춘다. 5s 는 1s/3s/5s 에선 세 번째, 5s/15s/30s 에선 첫 번째 슬롯이라
+        // 노드를 바꾸면 스택 순서가 섞이므로, 넘긴 순서 그대로 교체한다.
+        { replaceMerge: ['series'] },
+      );
     };
 
     renderRef.current = render;

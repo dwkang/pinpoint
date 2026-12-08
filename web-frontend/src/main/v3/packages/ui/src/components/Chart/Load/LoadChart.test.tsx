@@ -63,6 +63,14 @@ describe('LoadChart', () => {
     ]);
   });
 
+  test('should replace the series so that the slots keep the order of the keys', () => {
+    // 5s is the third slot of NORMAL and the first of SLOW: the default merge would map it by name
+    render(<LoadChart datas={{ dates: [1], '5s': [1], '15s': [1], '30s': [1], Slow: [1] }} />);
+
+    const [, mergeArg] = mockSetOption.mock.calls[0];
+    expect(mergeArg).toEqual({ replaceMerge: ['series'] });
+  });
+
   test('should color the series by their keys when colors are given', () => {
     expect(
       seriesColors(
