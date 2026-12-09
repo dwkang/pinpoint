@@ -138,6 +138,16 @@ public class OtlpTraceMapper {
                         // root span's own exception
                         recordException(mapperData, idAndName, rootSpan, rootSpanId, rootUriTemplate, sdkLanguage);
 
+                        if (OtlpGenAiTypeResolver.isRootLlmCall(rootSpan, rootAttributes)) {
+                            // The root is itself an LLM call, with no span of the application around it: the
+                            // call is recorded as the span's own event, as a child call span is, because the
+                            // server map, the filtered map and the LLM statistics read the calls of the span
+                            // events. Its parent is the span: the web nests the OTel events of a span by their
+                            // parent span id, and drops the ones whose parent it cannot find.
+                            final Span call = rootSpan.toBuilder().setParentSpanId(rootSpan.getSpanId()).build();
+                            spanBo.addSpanEvent(mapSpanEvent(spanBo.getStartTimeNanos(), call, rootScopedSpan.scope(), 1, true));
+                        }
+
                         // Exceptions on linked child spans are recorded as findLinkSpan traverses the
                         // original OTel spans (where the full stacktrace is still available). Orphan
                         // spans not linked to any root are intentionally skipped: without a root there
@@ -511,21 +521,25 @@ public class OtlpTraceMapper {
         for (ScopedSpan scopedSpan : linkSpanList) {
             final Span span = scopedSpan.span();
             spanConsumer.accept(span);
-            final SpanEventBo spanEventBo = spanEventMapper.map(startTime, span, scopedSpan.scope(), depth);
-            // Link the SpanEvent's inline exception to its exceptiontrace record. The id matches
-            // OtlpExceptionMapper's ExceptionWrapperBo.exceptionId (getSpanId of the same span);
-            // only emitted on the root-linked path where an exceptiontrace row actually exists.
-            if (emitExceptionLink && exceptionInfoResolver.isExceptionClassCaptured(spanEventBo.getExceptionInfo())) {
-                spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.EXCEPTION_CHAIN_ID.getCode(),
-                        OtlpTraceMapperUtils.getSpanId(span.getSpanId())));
-            }
-            spanEventList.add(spanEventBo);
+            spanEventList.add(mapSpanEvent(startTime, span, scopedSpan.scope(), depth, emitExceptionLink));
             List<SpanEventBo> list = findLinkSpan(startTime, childSpanList, span.getSpanId(), depth + 1, spanConsumer, emitExceptionLink);
             spanEventList.addAll(list);
 
         }
 
         return spanEventList;
+    }
+
+    private SpanEventBo mapSpanEvent(long startTime, Span span, InstrumentationScope scope, int depth, boolean emitExceptionLink) {
+        final SpanEventBo spanEventBo = spanEventMapper.map(startTime, span, scope, depth);
+        // Link the SpanEvent's inline exception to its exceptiontrace record. The id matches
+        // OtlpExceptionMapper's ExceptionWrapperBo.exceptionId (getSpanId of the same span);
+        // only emitted on the root-linked path where an exceptiontrace row actually exists.
+        if (emitExceptionLink && exceptionInfoResolver.isExceptionClassCaptured(spanEventBo.getExceptionInfo())) {
+            spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.EXCEPTION_CHAIN_ID.getCode(),
+                    OtlpTraceMapperUtils.getSpanId(span.getSpanId())));
+        }
+        return spanEventBo;
     }
 
     List<SpanChunkBo> findLinkSpanChunk(IdAndName idAndName, List<ScopedSpan> childSpanList) {

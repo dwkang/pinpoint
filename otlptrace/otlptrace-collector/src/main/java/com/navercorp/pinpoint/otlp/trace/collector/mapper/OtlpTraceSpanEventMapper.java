@@ -115,7 +115,7 @@ public class OtlpTraceSpanEventMapper {
         // the messaging/db collaborators are covered by the static FILTERED_ATTRIBUTE_KEY_SET.
         final Set<String> consumedKeys = new HashSet<>();
 
-        final String llmProvider = genAiTypeResolver.getLlmCallProvider(attributes);
+        final String llmProvider = OtlpGenAiTypeResolver.getLlmCallProvider(attributes);
         // Keep the order
         if (isDatabase(attributes)) {
             spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
@@ -240,10 +240,10 @@ public class OtlpTraceSpanEventMapper {
             spanEventBo.addAnnotation(AnnotationBo.of(OtlpTraceConstants.ANNOTATION_KEY_GRPC_STATUS, grpcStatus.name()));
             consumedKeys.add(grpcStatus.sourceKey());
         }
-        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record. Claude
-        // Code carries these on INTERNAL child spans (claude_code.llm_request), so the SpanEvent path
-        // is the primary consumer; the root-span path is wired symmetrically for SDKs that
-        // emit an LLM call as a root/local-root span.
+        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record. Every
+        // LLM call is read from a span event: a child call span, the local root of a span chunk, and
+        // a root span that is itself the call (OtlpTraceMapper maps it here as the span's own event).
+        // A SERVER or CONSUMER root keeps them on its SpanBo (OtlpTraceSpanMapper).
         OtlpGenAiRecorder.record(spanEventBo::addAnnotation, attributes,
                 Status.StatusCode.STATUS_CODE_ERROR.getNumber() == span.getStatus().getCodeValue(), consumedKeys);
         // attributes
