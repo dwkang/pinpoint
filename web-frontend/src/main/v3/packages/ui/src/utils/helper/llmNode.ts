@@ -7,6 +7,13 @@ import { GetServerMap } from '@pinpoint-fe/ui/src/constants';
  */
 export const NODE_CATEGORY_QUERY = 'nodeCategory';
 
+/**
+ * The node of the LLM calls without a destination (no host), as the collector names it
+ * (`LlmCallCompletion.UNKNOWN_DESTINATION`). It keeps the provider's type, like `UNKNOWN_DATABASE`
+ * keeps the type of its database, but is drawn with the image of the generic `LLM` type.
+ */
+export const UNKNOWN_LLM_NODE_NAME = 'UNKNOWN_LLM';
+
 export const isLlmNodeCategory = (nodeCategory?: string | null) =>
   nodeCategory === GetServerMap.NodeCategory.LLM;
 
