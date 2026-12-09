@@ -31,7 +31,7 @@ A Messages stream is `message_start`, content blocks (`content_block_start` / `_
 (stop reason and final usage) and `message_stop`. It is completed exactly once, at the first of:
 
 1. `message_stop`;
-2. `close()` on the stream (`status=closed` if `message_delta` never arrived);
+2. the end of the stream, or `close()` on it (`status=closed` if `message_delta` never arrived);
 3. an exception thrown by the observed (outermost) transform: the event's JSON mapping, or `validate()` when
    `responseValidation=true` (`status=error`);
 4. an exception that the SDK throws while it reads the stream: an I/O failure, an SSE `error` event such as

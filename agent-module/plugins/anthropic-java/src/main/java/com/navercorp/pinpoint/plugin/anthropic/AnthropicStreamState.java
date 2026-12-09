@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * once, at the first of:
  * <ul>
  *   <li>{@code message_stop},</li>
- *   <li>the caller closing the stream (status=closed if the message had not ended),</li>
+ *   <li>the end of the stream, or the caller closing it (status=closed if the message had not ended),</li>
  *   <li>an exception thrown by the observed transform, i.e. the event's JSON mapping or validation (status=error),</li>
  *   <li>an exception that the SDK throws while it reads the stream: an I/O failure, an SSE error event
  *   (status=error). It is thrown under the observed transform, and seen by {@link FailureObservingStreamResponse}.</li>
@@ -181,6 +181,7 @@ public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
         complete(AnthropicConstants.STATUS_ERROR, throwable);
     }
 
+    /** The caller closed the stream, or read it to its end. */
     public void onClose() {
         // message_delta carries the stop reason: only message_stop, which has no data, was missed.
         final String closeStatus = stopReason != null ? AnthropicConstants.STATUS_COMPLETED : AnthropicConstants.STATUS_CLOSED;

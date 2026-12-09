@@ -125,6 +125,76 @@ public class OpenAiCallTest {
         return ObjectMappers.jsonMapper().readValue(json, ChatCompletionChunk.class);
     }
 
+    private static final String CONTENT = "{\"index\":0,\"delta\":{\"content\":\"a\"},\"finish_reason\":null}";
+    private static final String STOP = "{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}";
+
+    private static ChatCompletionChunk chunk(String choices, String usage) throws IOException {
+        return chunk("{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-4o-mini\","
+                + "\"choices\":[" + choices + "],\"usage\":" + usage + "}");
+    }
+
+    private static String usage(int completionTokens) {
+        return "{\"prompt_tokens\":3,\"completion_tokens\":" + completionTokens + ",\"total_tokens\":" + (3 + completionTokens) + "}";
+    }
+
+    /**
+     * A stream read to its end completes the call, though the usage chunk that was asked for never came and the
+     * caller does not close the stream.
+     */
+    @Test
+    public void streamEndCompletesTheCall() throws IOException {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final FakeStreamResponse source = new FakeStreamResponse(
+                Arrays.<Object>asList(chunk(CONTENT, "null"), chunk(STOP, "null")), null);
+
+        new FailureObservingStreamResponse(source, state).stream().forEach(state::onChunk);
+
+        assertTrue(state.isCompleted());
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+        state.record(recorder);
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(OpenAiConstants.STREAM_CHUNKS, 2);
+    }
+
+    /**
+     * A server that sends a running usage on every chunk (vLLM's continuous_usage_stats): the call ends on the usage
+     * chunk that has no choices, with its counts, and not on the first chunk.
+     */
+    @Test
+    public void streamUsageOnEveryChunk() throws IOException {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        state.onChunk(chunk(CONTENT, usage(1)));
+        assertFalse(state.isCompleted());
+        state.onChunk(chunk(STOP, usage(2)));
+        assertFalse(state.isCompleted());
+        state.onChunk(chunk("", usage(2)));
+        assertTrue(state.isCompleted());
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+
+        state.record(recorder);
+
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(OpenAiConstants.STREAM_CHUNKS, 3);
+        verify(recorder).recordAttribute(OpenAiConstants.USAGE_OUTPUT_TOKENS, 2L);
+        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, "stop");
+    }
+
+    /** A running usage does not make a stream that the caller closes before its end a completed one. */
+    @Test
+    public void streamClosedEarlyWithRunningUsage() throws IOException {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        state.onChunk(chunk(CONTENT, usage(1)));
+        state.onClose();
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+
+        state.record(recorder);
+
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_CLOSED);
+    }
+
     @Test
     public void unknownBaseUrl() {
         final SpanEventRecorder recorder = mock(SpanEventRecorder.class);

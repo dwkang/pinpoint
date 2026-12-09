@@ -28,7 +28,7 @@ import java.util.stream.StreamSupport;
  * Replaces the {@code $this_map} of the outermost StreamResponse wrapper, the stream that the wrapper maps, so that
  * what the SDK throws while it reads the stream passes through {@link OpenAiStreamState#onError}: an I/O failure, an SSE
  * error event, a chunk that an inner wrapper cannot map. They are thrown under the wrapper's {@code $transform},
- * which therefore never sees them.
+ * which therefore never sees them. The end of the stream passes through {@link OpenAiStreamState#onClose}.
  * <p>
  * The elements, the exceptions and close() are the delegate's. Only reading the next element is observed: an exception
  * of the caller's own code that consumes the stream is thrown above this stream, and is not the call's.
@@ -68,13 +68,19 @@ public final class FailureObservingStreamResponse implements StreamResponse<Obje
 
         @Override
         public boolean hasNext() {
+            final boolean hasNext;
             try {
-                return delegate.hasNext();
+                hasNext = delegate.hasNext();
             } catch (Throwable th) {
                 // rethrown as it is: the SDK's Kotlin code throws checked exceptions (an IOException) undeclared
                 state.onError(th);
                 throw th;
             }
+            if (!hasNext) {
+                // the end of the stream ends the call as closing it does: the final chunk may never have come
+                state.onClose();
+            }
+            return hasNext;
         }
 
         @Override

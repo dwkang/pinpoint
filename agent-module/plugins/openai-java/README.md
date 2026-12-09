@@ -23,9 +23,11 @@ OpenAI, Azure OpenAI and OpenAI-compatible gateways appear as separate nodes.
 
 A stream is completed exactly once, at the first of:
 
-1. a chunk carrying `usage` (the final chunk when `stream_options.include_usage=true`);
+1. a chunk carrying `usage` and no choices (the final chunk when `stream_options.include_usage=true`). Usage on a
+   chunk that has choices, a running count that some servers send on every chunk (vLLM's `continuous_usage_stats`),
+   is kept but does not end the call;
 2. `finish_reason` seen for all `n` choices, when `include_usage` was not requested;
-3. `close()` on the stream (`status=closed` if the final chunk never arrived);
+3. the end of the stream, or `close()` on it (`status=closed` if `finish_reason` was not seen for all `n` choices);
 4. an exception thrown by the observed (outermost) transform: the chunk's JSON mapping, or `validate()` when
    `responseValidation=true` (`status=error`);
 5. an exception that the SDK throws while it reads the stream: an I/O failure, an SSE `error` event
