@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 @Component
@@ -182,8 +183,13 @@ public class OtlpTraceSpanMapper {
             spanBo.addAnnotation(AnnotationBo.of(OtlpTraceConstants.ANNOTATION_KEY_GRPC_STATUS, grpcStatus.name()));
             consumedKeys.add(grpcStatus.sourceKey());
         }
-        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record
-        OtlpGenAiRecorder.record(spanBo::addAnnotation, attributes,
+        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record. A root
+        // that is itself an LLM call has them on the call's span event (OtlpTraceMapper): the span
+        // only consumes their keys, so a call tree shows them once.
+        final Consumer<AnnotationBo> genAiSink = OtlpGenAiTypeResolver.isRootLlmCall(span, attributes)
+                ? annotation -> { }
+                : spanBo::addAnnotation;
+        OtlpGenAiRecorder.record(genAiSink, attributes,
                 Status.StatusCode.STATUS_CODE_ERROR.getNumber() == span.getStatus().getCodeValue(), consumedKeys);
         final Predicate<String> attributeFilter = OtlpTraceConstants.FILTERED_ATTRIBUTE_KEY.or(consumedKeys::contains);
         final TruncatedCounts truncatedCounts = new TruncatedCounts();

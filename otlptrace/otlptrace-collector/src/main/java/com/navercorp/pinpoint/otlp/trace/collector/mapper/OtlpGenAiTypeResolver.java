@@ -20,6 +20,7 @@ import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValue;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
 import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
+import io.opentelemetry.proto.trace.v1.Span;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
@@ -84,9 +85,25 @@ public class OtlpGenAiTypeResolver {
     }
 
     /**
+     * Whether a root span is itself an LLM call, with no span of its application around it: a call
+     * made outside any request (a batch job, a script) or Claude Code's standalone
+     * {@code llm_request} (no interaction open). The span stays the transaction and
+     * {@link OtlpTraceMapper} records the call as its own span event, where a child call span
+     * records it. A SERVER or CONSUMER root is an entry point, not a call: the span of a model
+     * server or a gateway keeps its type, and the caller's span counts the call.
+     */
+    static boolean isRootLlmCall(Span span, Map<String, AttributeValue> attributes) {
+        final int kind = span.getKind().getNumber();
+        if (kind == Span.SpanKind.SPAN_KIND_SERVER_VALUE || kind == Span.SpanKind.SPAN_KIND_CONSUMER_VALUE) {
+            return false;
+        }
+        return getLlmCallProvider(attributes) != null;
+    }
+
+    /**
      * The provider of the LLM call the span records, or {@code null} when the span is not an LLM call.
      */
-    @Nullable String getLlmCallProvider(Map<String, AttributeValue> attributes) {
+    static @Nullable String getLlmCallProvider(Map<String, AttributeValue> attributes) {
         final String provider = OtlpGenAiRecorder.getProvider(attributes);
         if (provider == null) {
             return null;

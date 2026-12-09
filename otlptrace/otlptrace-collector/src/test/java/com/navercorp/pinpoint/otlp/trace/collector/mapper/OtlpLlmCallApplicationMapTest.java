@@ -21,9 +21,12 @@ import com.navercorp.pinpoint.collector.applicationmap.model.ApplicationMapBuild
 import com.navercorp.pinpoint.collector.applicationmap.model.ApplicationMapModel;
 import com.navercorp.pinpoint.collector.applicationmap.model.OutLinkRow;
 import com.navercorp.pinpoint.collector.uid.service.StaticServiceLookupService;
+import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
+import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.uid.ServiceUid;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
@@ -154,6 +157,59 @@ class OtlpLlmCallApplicationMapTest {
     }
 
     @Test
+    void rootChatSpan_oneLinkToProviderNode() {
+        // a call made outside any request (a batch job, a script): the chat span is the trace root
+        Span call = root(Span.SpanKind.SPAN_KIND_CLIENT, "chat gpt-4o",
+                kv("gen_ai.provider.name", strVal("openai")),
+                kv("gen_ai.operation.name", strVal("chat")),
+                kv("gen_ai.request.model", strVal("gpt-4o")),
+                kv("server.address", strVal("api.openai.com")),
+                kv("server.port", intVal(443)));
+
+        SpanBo spanBo = map(call);
+        List<OutLinkRow> links = outLinks(spanBo);
+
+        assertThat(links).hasSize(1);
+        OutLinkRow link = links.get(0);
+        assertThat(link.selfVertex().applicationName()).isEqualTo("app-1");
+        assertThat(link.outVertex().applicationName()).isEqualTo("api.openai.com");
+        assertThat(link.outVertex().serviceType()).isEqualTo(OPENAI);
+        assertThat(link.outHost()).isEqualTo("api.openai.com:443");
+        assertThat(link.elapsed()).isEqualTo(2000);
+        // the call's gen_ai.* annotations are on its event only, and the web nests the event under the span
+        assertThat(spanBo.getAnnotationBoList()).noneMatch(annotation -> annotation.getKey() == AnnotationKey.GEN_AI_PROVIDER_NAME.getCode());
+        SpanEventBo event = spanBo.getSpanEventBoList().get(0);
+        assertThat(annotationValue(event, AnnotationKey.GEN_AI_PROVIDER_NAME)).isEqualTo("openai");
+        assertThat(annotationValue(event, AnnotationKey.OPENTELEMETRY_PARENT_SPAN_ID)).isEqualTo(spanBo.getSpanId());
+    }
+
+    @Test
+    void claudeCodeStandaloneLlmRequest_oneLinkToAnthropicNode() {
+        // an llm_request with no interaction open (a background call) is a root span
+        Span call = root(Span.SpanKind.SPAN_KIND_INTERNAL, "claude_code.llm_request", claudeCodeAttributes());
+
+        List<OutLinkRow> links = outLinks(map(call));
+
+        assertThat(links).hasSize(1);
+        assertThat(links.get(0).outVertex().applicationName()).isEqualTo("anthropic");
+        assertThat(links.get(0).outVertex().serviceType()).isEqualTo(ANTHROPIC);
+    }
+
+    @Test
+    void serverSpanWithGenAiAttributes_noLink() {
+        // a model server's own entry span is not a call: the caller's span counts the call
+        Span server = root(Span.SpanKind.SPAN_KIND_SERVER, "POST /v1/chat/completions",
+                kv("gen_ai.system", strVal("vllm")),
+                kv("gen_ai.request.model", strVal("llama-3")));
+
+        SpanBo spanBo = map(server);
+
+        assertThat(outLinks(spanBo)).isEmpty();
+        assertThat(spanBo.getSpanEventBoList()).isEmpty();
+        assertThat(spanBo.getAnnotationBoList()).anyMatch(annotation -> annotation.getKey() == AnnotationKey.GEN_AI_PROVIDER_NAME.getCode());
+    }
+
+    @Test
     void agentSpanOverChatSpan_onlyTheChatLinks() {
         byte[] agent = {3, 3, 3, 3, 3, 3, 3, 3};
         Span root = root(Span.SpanKind.SPAN_KIND_SERVER, "POST /agent");
@@ -197,15 +253,26 @@ class OtlpLlmCallApplicationMapTest {
         return builder.build(spanBo).getOutLinks();
     }
 
-    private static Span root(Span.SpanKind kind, String name) {
-        return Span.newBuilder()
+    private static Object annotationValue(SpanEventBo event, AnnotationKey key) {
+        return event.getAnnotationBoList().stream()
+                .filter(annotation -> annotation.getKey() == key.getCode())
+                .map(AnnotationBo::getValue)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static Span root(Span.SpanKind kind, String name, KeyValue... attributes) {
+        Span.Builder builder = Span.newBuilder()
                 .setName(name)
                 .setTraceId(ByteString.copyFrom(TRACE_ID))
                 .setSpanId(ByteString.copyFrom(ROOT))
                 .setKindValue(kind.getNumber())
                 .setStartTimeUnixNano(1_000_000_000L)
-                .setEndTimeUnixNano(3_000_000_000L)
-                .build();
+                .setEndTimeUnixNano(3_000_000_000L);
+        for (KeyValue attribute : attributes) {
+            builder.addAttributes(attribute);
+        }
+        return builder.build();
     }
 
     private static Span call(byte[] spanId, byte[] parentSpanId, Span.SpanKind kind, String name,
