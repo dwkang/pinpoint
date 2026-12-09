@@ -426,19 +426,58 @@ public class FilteredMapBuilder {
          */
         SpanAcceptor acceptor = new SpanReader(Collections.singletonList(span));
         acceptor.accept(new SpanVisitor() {
+            private final LlmCallScope llmCallScope = new LlmCallScope();
+
             @Override
             public boolean visit(BasicSpan basicSpan, SpanEventBo spanEventBo) {
                 // the event of an asynchronous call is in a span chunk, and starts relative to the chunk's key time
                 final long baseTime = basicSpan instanceof SpanChunkBo spanChunkBo ? spanChunkBo.getKeyTimeMillis() : span.getStartTimeMillis();
                 final ServiceType eventServiceType = registry.findServiceType(spanEventBo.getServiceType());
+                final LlmCallHosts enclosingLlmCallHosts = llmCallScope.visit(basicSpan, spanEventBo, eventServiceType.isLlm());
                 if (eventServiceType.isLlm()) {
                     addLlmNode(span, baseTime, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
                 } else {
-                    addNode(span, baseTime, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
+                    addNode(span, baseTime, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType,
+                            enclosingLlmCallHosts);
                 }
                 return SpanVisitor.REJECT;
             }
         });
+    }
+
+    /**
+     * The LLM call that the span events of a span or of a span chunk are under. The events come in the order of their
+     * sequence, so an event is under the LLM event before it while its depth is greater than the depth of that event.
+     */
+    private static final class LlmCallScope {
+        private BasicSpan basicSpan;
+        private int depth;
+        // null when the events are under no LLM call
+        private LlmCallHosts hosts;
+
+        /**
+         * @return the hosts of the LLM call that the event is under, or null when it is under none
+         */
+        LlmCallHosts visit(BasicSpan basicSpan, SpanEventBo spanEvent, boolean llmEvent) {
+            if (this.basicSpan != basicSpan) {
+                this.basicSpan = basicSpan;
+                this.hosts = null;
+            }
+            if (this.hosts != null && spanEvent.getDepth() <= this.depth) {
+                this.hosts = null;
+            }
+            final LlmCallHosts enclosing = this.hosts;
+            if (llmEvent) {
+                if (this.hosts == null) {
+                    this.hosts = new LlmCallHosts();
+                    this.depth = spanEvent.getDepth();
+                }
+                // an LLM call under another one (a chat span under an agent span) adds its own hosts
+                this.hosts.add(spanEvent.getDestinationId());
+                this.hosts.add(spanEvent.getEndPoint());
+            }
+            return enclosing;
+        }
     }
 
     /**
@@ -466,9 +505,11 @@ public class FilteredMapBuilder {
     }
 
     /**
-     * @param baseTime the start time of the span or the span chunk that the span event is in
+     * @param baseTime              the start time of the span or the span chunk that the span event is in
+     * @param enclosingLlmCallHosts the hosts of the LLM call that the span event is under, or null when it is under none
      */
-    private void addNode(SpanBo span, long baseTime, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType) {
+    private void addNode(SpanBo span, long baseTime, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType,
+                         LlmCallHosts enclosingLlmCallHosts) {
         ServiceType destServiceType = eventServiceType;
         final Service service = srcApplication.getService();
 
@@ -492,6 +533,10 @@ public class FilteredMapBuilder {
 
                 Application replacedApplication = applicationHashMap.get(spanEvent.getDestinationId());
                 if (replacedApplication == null) {
+                    if (enclosingLlmCallHosts != null && enclosingLlmCallHosts.contains(spanEvent.getDestinationId())) {
+                        // the HTTP request of the LLM call that the event is under, which its LLM node already draws
+                        return;
+                    }
                     destServiceType = ServiceType.UNKNOWN;
                 } else {
                     //replace with alias instead of Unkown when exists
