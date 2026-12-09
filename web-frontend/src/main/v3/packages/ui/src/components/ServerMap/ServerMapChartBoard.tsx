@@ -42,6 +42,7 @@ import {
   getServerImagePath,
   getUnknownNodeBaseApplication,
   isLlmNodeCategory,
+  isMergedMapTarget,
   shouldHideNodeCharts,
 } from '@pinpoint-fe/ui/src/utils';
 import { cn } from '@pinpoint-fe/ui/src/lib';
@@ -217,6 +218,15 @@ export const ServerMapChartsBoardFetcher = ({
     });
   };
 
+  // merged 묶음의 목록은 그 묶음을 골랐을 때도, 목록에서 멤버를 고른 뒤에도 보인다(nodes/edges가
+  // 남는다). 다른 멤버로 바꿔 볼 수 있게 남긴 것이다. 멤버를 고르면 목록 아래에 그 멤버를 직접 클릭한
+  // 것과 같은 차트를 그리고, 묶음 자체에는 그릴 노드가 없다 → `isMergedMapTarget`
+  const isMergedGroup = isMergedMapTarget(serverMapCurrentTarget, currentTargetData);
+  const isAuthorizedTarget =
+    currentTargetData === undefined ||
+    serverMapCurrentTarget?.type === 'edge' ||
+    !!(currentTargetData as GetServerMap.NodeData)?.isAuthorized;
+
   // SERVER 노드, 그리고 llmStat API가 있으면(`showLlmStat`) LLM 노드의 스캐터·히트맵을 그린다.
   const shouldHideScatter = React.useCallback(() => {
     return shouldHideNodeCharts(
@@ -311,71 +321,64 @@ export const ServerMapChartsBoardFetcher = ({
         }
         emptyMessage={t('COMMON.NO_DATA')}
       >
-        {serverMapCurrentTarget?.nodes ||
-        serverMapCurrentTarget?.edges ||
-        currentTargetData === undefined ||
-        serverMapCurrentTarget?.type === 'edge' ||
-        (currentTargetData as GetServerMap.NodeData)?.isAuthorized ? (
+        {(serverMapCurrentTarget?.nodes || serverMapCurrentTarget?.edges) && (
+          <MergedServerSearchList
+            list={getClickedMergedNodeList(serverMapCurrentTarget)}
+            onClickItem={handleClickMergedItem}
+          />
+        )}
+        {isMergedGroup ? null : isAuthorizedTarget ? (
           <>
-            {serverMapCurrentTarget?.nodes || serverMapCurrentTarget?.edges ? (
-              <MergedServerSearchList
-                list={getClickedMergedNodeList(serverMapCurrentTarget)}
-                onClickItem={handleClickMergedItem}
-              />
-            ) : (
+            {(serverMapCurrentTarget?.type === 'node' || !serverMapCurrentTarget) &&
+            targetServiceType !== 'USER' &&
+            targetServiceType !== 'UNKNOWN' ? (
+              <div className="flex items-center h-12 py-2.5 px-4 gap-2">
+                <Button
+                  className="px-2 py-1 text-xs"
+                  variant="outline"
+                  onClick={() => setOpenServerView(!openServerView)}
+                >
+                  {openServerView ? <MdArrowForwardIos /> : <MdArrowBackIosNew />}
+                  <span className="ml-2">VIEW SERVERS</span>
+                </Button>
+                {!shouldHideScatter() && <ChartTypeButtons />}
+                <InstanceCount nodeData={data as unknown as GetServerMap.NodeData} />
+              </div>
+            ) : !shouldHideScatter() ? (
+              <div className="flex items-center h-12 py-2.5 px-4 gap-2">
+                <ChartTypeButtons />
+              </div>
+            ) : null}
+            {!shouldHideScatter() && (
               <>
-                {(serverMapCurrentTarget?.type === 'node' || !serverMapCurrentTarget) &&
-                targetServiceType !== 'USER' &&
-                targetServiceType !== 'UNKNOWN' ? (
-                  <div className="flex items-center h-12 py-2.5 px-4 gap-2">
-                    <Button
-                      className="px-2 py-1 text-xs"
-                      variant="outline"
-                      onClick={() => setOpenServerView(!openServerView)}
-                    >
-                      {openServerView ? <MdArrowForwardIos /> : <MdArrowBackIosNew />}
-                      <span className="ml-2">VIEW SERVERS</span>
-                    </Button>
-                    {!shouldHideScatter() && <ChartTypeButtons />}
-                    <InstanceCount nodeData={data as unknown as GetServerMap.NodeData} />
+                <div
+                  className={cn('w-full p-5', {
+                    'mb-12 aspect-[1.618]': chartType === 'scatter',
+                    'aspect-[1.4]': chartType === 'heatmap',
+                  })}
+                >
+                  <div className="h-7">
+                    <ApdexScore
+                      nodeData={(currentTargetData as GetServerMap.NodeData) || application}
+                      serviceName={targetServiceName}
+                      isLlmNode={isLlmNode}
+                    />
                   </div>
-                ) : !shouldHideScatter() ? (
-                  <div className="flex items-center h-12 py-2.5 px-4 gap-2">
-                    <ChartTypeButtons />
-                  </div>
-                ) : null}
-                {!shouldHideScatter() && (
-                  <>
-                    <div
-                      className={cn('w-full p-5', {
-                        'mb-12 aspect-[1.618]': chartType === 'scatter',
-                        'aspect-[1.4]': chartType === 'heatmap',
-                      })}
-                    >
-                      <div className="h-7">
-                        <ApdexScore
-                          nodeData={(currentTargetData as GetServerMap.NodeData) || application}
-                          serviceName={targetServiceName}
-                          isLlmNode={isLlmNode}
-                        />
-                      </div>
-                      {chartType === 'scatter' ? (
-                        <ScatterChart
-                          node={(serverMapCurrentTarget || application) as CurrentTarget}
-                          serviceName={targetServiceName}
-                          isLlmNode={isLlmNode}
-                        />
-                      ) : (
-                        <Heatmap
-                          nodeData={(currentTargetData as GetServerMap.NodeData) || application}
-                          serviceName={targetServiceName}
-                          isLlmNode={isLlmNode}
-                        />
-                      )}
-                    </div>
-                    <Separator />
-                  </>
-                )}
+                  {chartType === 'scatter' ? (
+                    <ScatterChart
+                      node={(serverMapCurrentTarget || application) as CurrentTarget}
+                      serviceName={targetServiceName}
+                      isLlmNode={isLlmNode}
+                    />
+                  ) : (
+                    <Heatmap
+                      nodeData={(currentTargetData as GetServerMap.NodeData) || application}
+                      serviceName={targetServiceName}
+                      isLlmNode={isLlmNode}
+                    />
+                  )}
+                </div>
+                <Separator />
               </>
             )}
           </>

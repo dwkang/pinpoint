@@ -32,6 +32,7 @@ import {
   getServerImagePath,
   getTransactionListPath,
   getTransactionListQueryString,
+  isMergedMapTarget,
 } from '@pinpoint-fe/ui/src/utils';
 import { useFilteredMapParameters, useRequestService } from '@pinpoint-fe/ui/src/hooks';
 import { ServerListForCommon } from '@pinpoint-fe/ui/src/components/ServerList/ServerListForCommon';
@@ -122,6 +123,14 @@ export const FilteredMapChartsBoard = ({
     });
   };
 
+  // merged 묶음의 목록은 목록에서 멤버를 고른 뒤에도 남고(nodes/edges), 그 아래에 고른 멤버의 차트를
+  // 그린다. 묶음 자체에는 그릴 노드가 없다 → `isMergedMapTarget`
+  const isMergedGroup = isMergedMapTarget(serverMapCurrentTarget, currentTargetData);
+  const isAuthorizedTarget =
+    currentTargetData === undefined ||
+    serverMapCurrentTarget?.type === 'edge' ||
+    !!(currentTargetData as FilteredMap.NodeData)?.isAuthorized;
+
   const agentHistogramStatisticsData = React.useMemo(() => {
     if (currentServer?.agentId) {
       return {
@@ -165,71 +174,64 @@ export const FilteredMapChartsBoard = ({
         }
         emptyMessage={t('COMMON.NO_DATA')}
       >
-        {serverMapCurrentTarget?.nodes ||
-        serverMapCurrentTarget?.edges ||
-        currentTargetData === undefined ||
-        serverMapCurrentTarget?.type === 'edge' ||
-        (currentTargetData as FilteredMap.NodeData)?.isAuthorized ? (
+        {(serverMapCurrentTarget?.nodes || serverMapCurrentTarget?.edges) && (
+          <MergedServerSearchList
+            list={getClickedMergedNodeList(serverMapCurrentTarget)}
+            onClickItem={handleClickMergedItem}
+          />
+        )}
+        {isMergedGroup ? null : isAuthorizedTarget ? (
           <>
-            {serverMapCurrentTarget?.nodes || serverMapCurrentTarget?.edges ? (
-              <MergedServerSearchList
-                list={getClickedMergedNodeList(serverMapCurrentTarget)}
-                onClickItem={handleClickMergedItem}
-              />
-            ) : (
+            {serverMapCurrentTarget?.type === 'node' &&
+            (currentTargetData as FilteredMap.NodeData)?.instanceCount ? (
+              <div className="flex items-center h-12 py-2.5 px-4">
+                <Button
+                  className="px-2 py-1 text-xs"
+                  variant="outline"
+                  onClick={() => setOpenServerView(!openServerView)}
+                >
+                  {openServerView ? <MdArrowForwardIos /> : <MdArrowBackIosNew />}
+                  <span className="ml-2">VIEW SERVERS</span>
+                </Button>
+                <InstanceCount nodeData={currentTargetData as FilteredMap.NodeData} />
+              </div>
+            ) : null}
+            {!shouldHideScatter() && application && (
               <>
-                {serverMapCurrentTarget?.type === 'node' &&
-                (currentTargetData as FilteredMap.NodeData)?.instanceCount ? (
-                  <div className="flex items-center h-12 py-2.5 px-4">
-                    <Button
-                      className="px-2 py-1 text-xs"
-                      variant="outline"
-                      onClick={() => setOpenServerView(!openServerView)}
-                    >
-                      {openServerView ? <MdArrowForwardIos /> : <MdArrowBackIosNew />}
-                      <span className="ml-2">VIEW SERVERS</span>
-                    </Button>
-                    <InstanceCount nodeData={currentTargetData as FilteredMap.NodeData} />
+                <div className="w-full p-5 mb-12 aspect-[1.618]">
+                  <div className="h-7">
+                    <ApdexScore nodeData={currentTargetData as FilteredMap.NodeData} />
                   </div>
-                ) : null}
-                {!shouldHideScatter() && application && (
-                  <>
-                    <div className="w-full p-5 mb-12 aspect-[1.618]">
-                      <div className="h-7">
-                        <ApdexScore nodeData={currentTargetData as FilteredMap.NodeData} />
-                      </div>
-                      <ScatterChartStatic
-                        application={serverMapCurrentTarget!}
-                        data={
+                  <ScatterChartStatic
+                    application={serverMapCurrentTarget!}
+                    data={
+                      scatterDataByApplicationKey?.[getApplicationKey(serverMapCurrentTarget)]?.acc[
+                        SCATTER_DATA_TOTAL_KEY
+                      ]
+                    }
+                    range={[dateRange.from.getTime(), dateRange.to.getTime()]}
+                    selectedAgentId={SCATTER_DATA_TOTAL_KEY}
+                    onDragEnd={(data, checkedLables) => {
+                      if (checkedLables.length) {
+                        window.__pp_scatter_data__ =
                           scatterDataByApplicationKey?.[getApplicationKey(serverMapCurrentTarget)]
-                            ?.acc[SCATTER_DATA_TOTAL_KEY]
-                        }
-                        range={[dateRange.from.getTime(), dateRange.to.getTime()]}
-                        selectedAgentId={SCATTER_DATA_TOTAL_KEY}
-                        onDragEnd={(data, checkedLables) => {
-                          if (checkedLables.length) {
-                            window.__pp_scatter_data__ =
-                              scatterDataByApplicationKey?.[
-                                getApplicationKey(serverMapCurrentTarget)
-                              ]?.acc;
-                            window.open(
-                              `${BASE_PATH}${getTransactionListPath(
-                                serverMapCurrentTarget,
-                                searchParameters,
-                                serviceNameForLink,
-                              )}&${getTransactionListQueryString({
-                                ...data,
-                                checkedLegends: checkedLables,
-                                agentId: '',
-                              })}&withFilter=true`,
-                            );
-                          }
-                        }}
-                      />
-                    </div>
-                    <Separator />
-                  </>
-                )}
+                            ?.acc;
+                        window.open(
+                          `${BASE_PATH}${getTransactionListPath(
+                            serverMapCurrentTarget,
+                            searchParameters,
+                            serviceNameForLink,
+                          )}&${getTransactionListQueryString({
+                            ...data,
+                            checkedLegends: checkedLables,
+                            agentId: '',
+                          })}&withFilter=true`,
+                        );
+                      }
+                    }}
+                  />
+                </div>
+                <Separator />
               </>
             )}
           </>
