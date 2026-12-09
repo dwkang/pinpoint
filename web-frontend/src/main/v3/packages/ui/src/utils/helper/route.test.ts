@@ -39,6 +39,16 @@ describe('Test route helper utils', () => {
       const result = getServerImagePath(application);
       expect(result).toEqual('/img/servers/UNKNOWN.png');
     });
+
+    test('Return the generic LLM image for the node of LLM calls without a destination', () => {
+      // the node keeps the provider's type; only its name tells the destination is unknown
+      expect(getServerImagePath({ applicationName: 'UNKNOWN_LLM', serviceType: 'OPENAI' })).toEqual(
+        '/img/servers/LLM.png',
+      );
+      expect(
+        getServerImagePath({ applicationName: 'api.openai.com', serviceType: 'OPENAI' }),
+      ).toEqual('/img/servers/OPENAI.png');
+    });
   });
 
   describe('Test "getServerIconPath"', () => {
@@ -54,6 +64,12 @@ describe('Test route helper utils', () => {
       const application = {};
       const result = getServerIconPath(application);
       expect(result).toEqual('/img/icons/UNKNOWN.png');
+    });
+
+    test('Return the generic LLM icon for the node of LLM calls without a destination', () => {
+      expect(
+        getServerIconPath({ applicationName: 'UNKNOWN_LLM', serviceType: 'ANTHROPIC' }),
+      ).toEqual('/img/icons/LLM.png');
     });
   });
 

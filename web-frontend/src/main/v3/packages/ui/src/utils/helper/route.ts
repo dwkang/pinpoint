@@ -9,6 +9,7 @@ import {
 } from '@pinpoint-fe/ui/src/constants';
 import { convertParamsToQueryString } from '../string';
 import { getServiceNameSegmentPage, hasServiceNameInPath } from './application';
+import { UNKNOWN_LLM_NODE_NAME } from './llmNode';
 
 /**
  * 끝에 붙은 '/'를 뗀다. 라우터는 `/config/alarm`과 `/config/alarm/`을 같은 화면으로 매칭하므로,
@@ -68,12 +69,19 @@ export const setRenderedRouterPath = (pathname: string | undefined) => {
 export const getCurrentRouterPath = () =>
   renderedRouterPath ?? toRouterPath(window.location.pathname);
 
+// 이미지 이름은 serviceType이다. 목적지(host) 없는 LLM 호출의 노드(`UNKNOWN_LLM`)만 예외로, 공급자
+// 타입을 그대로 갖지만 범용 LLM 이미지로 그린다.
+const getServerImageName = (application?: ApplicationType | GetServerMap.NodeData) =>
+  application?.applicationName === UNKNOWN_LLM_NODE_NAME
+    ? 'LLM'
+    : application?.serviceType || 'UNKNOWN';
+
 export const getServerImagePath = (application?: ApplicationType | GetServerMap.NodeData) => {
-  return `${IMAGE_PATH}/servers/${application?.serviceType || 'UNKNOWN'}.png`;
+  return `${IMAGE_PATH}/servers/${getServerImageName(application)}.png`;
 };
 
 export const getServerIconPath = (application?: ApplicationType | GetServerMap.NodeData) => {
-  return `${IMAGE_PATH}/icons/${application?.serviceType || 'UNKNOWN'}.png`;
+  return `${IMAGE_PATH}/icons/${getServerImageName(application)}.png`;
 };
 
 export const getApplicationPath =
