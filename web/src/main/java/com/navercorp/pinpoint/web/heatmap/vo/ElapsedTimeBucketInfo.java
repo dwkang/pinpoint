@@ -34,7 +34,8 @@ public record ElapsedTimeBucketInfo(int min, int max, int timeInterval, List<Int
 
         List<Integer> bucketList = new ArrayList<Integer>();
 
-        int value;
+        // a long: next to Integer.MAX_VALUE an int wraps below the max, and the loop never ends
+        long value;
         if (minElapsedTime == 0) {
             value = timeInterval;
         } else {
@@ -42,7 +43,7 @@ public record ElapsedTimeBucketInfo(int min, int max, int timeInterval, List<Int
         }
 
         while (value < maxElapsedTime) {
-            bucketList.add(value);
+            bucketList.add((int) value);
             value += timeInterval;
         }
 
