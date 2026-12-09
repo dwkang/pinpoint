@@ -16,7 +16,9 @@
 
 package com.navercorp.pinpoint.plugin.anthropic;
 
+import com.anthropic.core.ObjectMappers;
 import com.anthropic.core.http.StreamResponse;
+import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
@@ -177,6 +179,28 @@ public class AnthropicCallTest {
         verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_ERROR);
         verify(recorder).recordAttribute(AnthropicConstants.ERROR_TYPE, IOException.class.getName());
         verify(recorder).recordException(true, readFailure);
+    }
+
+    /**
+     * A stream read to its end completes the call, though message_stop never came and the caller does not close the
+     * stream.
+     */
+    @Test
+    public void streamEndCompletesTheCall() throws IOException {
+        final AnthropicStreamState state = new AnthropicStreamState(null, System.nanoTime(), false,
+                new AnthropicCall("claude-haiku-5-5", ANTHROPIC, true));
+        final Object messageDelta = ObjectMappers.jsonMapper().readValue("{\"type\":\"message_delta\","
+                + "\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}",
+                RawMessageStreamEvent.class);
+        final FakeStreamResponse source = new FakeStreamResponse(Arrays.asList(messageDelta), null);
+
+        new FailureObservingStreamResponse(source, state).stream().forEach(state::onEvent);
+
+        assertTrue(state.isCompleted());
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+        state.record(recorder);
+        verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(AnthropicConstants.RESPONSE_FINISH_REASONS, "end_turn");
     }
 
     /**

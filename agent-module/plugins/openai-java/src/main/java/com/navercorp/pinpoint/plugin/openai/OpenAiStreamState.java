@@ -31,9 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * Completion is recorded exactly once, at the first of:
  * <ul>
- *   <li>a chunk carrying usage (always the final chunk when include_usage is requested),</li>
+ *   <li>a chunk carrying usage and no choices (the final chunk when include_usage is requested),</li>
  *   <li>finish_reason seen for every requested choice, when include_usage was not requested,</li>
- *   <li>the caller closing the stream (status=closed if the final chunk never arrived),</li>
+ *   <li>the end of the stream, or the caller closing it (status=closed if finish_reason was not seen for every
+ *   requested choice),</li>
  *   <li>an exception thrown by the observed transform, i.e. the chunk's JSON mapping or validation (status=error),</li>
  *   <li>an exception that the SDK throws while it reads the stream: an I/O failure, an SSE error event
  *   (status=error). It is thrown under the observed transform, and seen by {@link FailureObservingStreamResponse}.</li>
@@ -116,8 +117,10 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
                 // ignore
             }
         }
+        int choices = 0;
         try {
             for (ChatCompletionChunk.Choice choice : chunk.choices()) {
+                choices++;
                 final Optional<ChatCompletionChunk.Choice.FinishReason> reason = choice.finishReason();
                 if (reason.isPresent()) {
                     finishedChoices++;
@@ -129,16 +132,20 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
         } catch (Throwable th) {
             debug("chunk.choices", th);
         }
+        // The usage of the request comes on a chunk of its own, without choices. Usage on a chunk that has choices may
+        // be a running count (vLLM's continuous_usage_stats sends one on every chunk): kept, but it does not end the call.
+        boolean finalUsage = false;
         try {
             final Optional<CompletionUsage> chunkUsage = chunk.usage();
             if (chunkUsage.isPresent()) {
                 usage = chunkUsage.get();
+                finalUsage = choices == 0;
             }
         } catch (Throwable th) {
             debug("chunk.usage", th);
         }
 
-        if (usage != null || (!includeUsage && finishedChoices >= expectedChoices)) {
+        if (finalUsage || (!includeUsage && finishedChoices >= expectedChoices)) {
             complete(OpenAiConstants.STATUS_COMPLETED, null);
         }
     }
@@ -147,8 +154,10 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
         complete(OpenAiConstants.STATUS_ERROR, throwable);
     }
 
+    /** The caller closed the stream, or read it to its end. */
     public void onClose() {
-        final String closeStatus = (usage != null || finishedChoices >= expectedChoices)
+        // not the usage: a running count says nothing of the end, and the usage chunk has completed the call already
+        final String closeStatus = finishedChoices >= expectedChoices
                 ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_CLOSED;
         complete(closeStatus, null);
     }
