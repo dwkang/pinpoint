@@ -66,7 +66,12 @@ class BaseHistogramSchemaTest {
     @Test
     void slotCodesAreUnique() {
         for (SlotCode slotCode : SlotCode.values()) {
-            Assertions.assertSame(slotCode, SlotCode.valueOf(slotCode.code()));
+            Assertions.assertSame(slotCode, SlotCode.findByCode(slotCode.code()));
         }
+    }
+
+    @Test
+    void unknownSlotCodeIsNull() {
+        Assertions.assertNull(SlotCode.findByCode((byte) 99));
     }
 }

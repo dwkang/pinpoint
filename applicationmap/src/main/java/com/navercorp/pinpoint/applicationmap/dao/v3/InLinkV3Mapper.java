@@ -108,6 +108,10 @@ public class InLinkV3Mapper implements RowMapper<LinkDataMap> {
             }
 
             SlotCode slotCode = readSlotCode(cell);
+            if (slotCode == null) {
+                // a slot of a newer collector
+                continue;
+            }
 
             long requestCount = CellUtils.valueToLong(cell);
             String selfHost = outHost(inRowKey.getSubLink());
@@ -157,7 +161,7 @@ public class InLinkV3Mapper implements RowMapper<LinkDataMap> {
     private SlotCode readSlotCode(Cell cell) {
         byte[] qualifierArray = cell.getQualifierArray();
         byte slotCodeByte = qualifierArray[cell.getQualifierOffset()];
-        return SlotCode.valueOf(slotCodeByte);
+        return SlotCode.findByCode(slotCodeByte);
     }
 
     private Application readSelfApplication(UidLinkRowKey self, ServiceType inServiceType) {

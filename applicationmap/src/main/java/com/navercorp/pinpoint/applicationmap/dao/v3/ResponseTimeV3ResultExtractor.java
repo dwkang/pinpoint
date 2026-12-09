@@ -118,7 +118,11 @@ public class ResponseTimeV3ResultExtractor implements ResultsExtractor<List<Resp
 
         final byte[] qArray = cell.getQualifierArray();
         final int qOffset = cell.getQualifierOffset();
-        SlotCode slotCode = SlotCode.valueOf(qArray[qOffset]);
+        SlotCode slotCode = SlotCode.findByCode(qArray[qOffset]);
+        if (slotCode == null) {
+            // a slot of a newer collector
+            return;
+        }
 
         // agentId should be added as data.
         long count = CellUtils.valueToLong(cell);

@@ -81,12 +81,12 @@ public enum SlotCode {
         return code;
     }
 
-    public static SlotCode valueOf(byte code) {
-        final SlotCode slotCode = CODE_MAP.get(code);
-        if (slotCode == null) {
-            throw new IllegalStateException("Unknown slot code:" + code);
-        }
-        return slotCode;
+    /**
+     * @return null for a code that this version does not have: a newer collector wrote it, and whoever reads the cell
+     * leaves it out rather than fail the whole read
+     */
+    public static SlotCode findByCode(byte code) {
+        return CODE_MAP.get(code);
     }
 
 }
