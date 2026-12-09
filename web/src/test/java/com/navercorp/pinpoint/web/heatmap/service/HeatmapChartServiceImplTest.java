@@ -206,6 +206,16 @@ class HeatmapChartServiceImplTest {
     }
 
     @Test
+    void elapsedBucketsEndAtTheLargestInt() {
+        // an int bucket wrapped below the max here, and the list grew until the heap was full
+        ElapsedTimeBucketInfo buckets = ElapsedTimeBucketInfo.of(0, Integer.MAX_VALUE);
+        assertEquals(42949672, buckets.timeInterval());
+        assertEquals(51, buckets.bucketList().size());
+        assertEquals(2147483600, buckets.findLargestMultipleBelow());
+        assertEquals(Integer.MAX_VALUE, buckets.max());
+    }
+
+    @Test
     public void bucketElapsedTimeTest() {
         int timeInterval = 200;
         int elapsedTime = 0;
