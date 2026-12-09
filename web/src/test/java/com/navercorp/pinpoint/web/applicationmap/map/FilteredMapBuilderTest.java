@@ -290,6 +290,7 @@ public class FilteredMapBuilderTest {
         mockFactory.addServiceTypeMock(ServiceType.TEST_STAND_ALONE);
         mockFactory.addServiceTypeMock(TestTraceUtils.CACHE_TYPE_CODE, TestTraceUtils.CACHE_TYPE_NAME,
                 ServiceTypeProperty.TERMINAL, ServiceTypeProperty.INCLUDE_DESTINATION_ID, ServiceTypeProperty.RECORD_STATISTICS);
+        mockFactory.addServiceTypeMock(TestTraceUtils.RPC_TYPE_CODE, TestTraceUtils.RPC_TYPE_NAME, ServiceTypeProperty.RECORD_STATISTICS);
         mockFactory.addServiceTypeMock(OPENAI);
         mockFactory.addServiceTypeMock(OPENAI_INTERNAL);
         return mockFactory.createMockServiceTypeRegistryService();
@@ -426,6 +427,93 @@ public class FilteredMapBuilderTest {
                 .flatExtracting(LinkCallData::getTimeHistogram)
                 .extracting(TimeHistogram::getTimeStamp)
                 .containsExactly(eventTime);
+    }
+
+    // the HTTP request that carries an LLM call is an RPC event under the event of the call: with no agent at the
+    // endpoint, it is left out instead of becoming an UNKNOWN node beside the LLM node
+
+    private static SpanEventBo atDepth(SpanEventBo event, int depth) {
+        event.setDepth(depth);
+        return event;
+    }
+
+    private static SpanEventBo newHttpEvent(String host, int startElapsed, int endElapsed, int depth, long nextSpanId) {
+        SpanEventBo event = new TestTraceUtils.RpcSpanEventBuilder(host, startElapsed, endElapsed)
+                .nextSpanId(nextSpanId)
+                .build();
+        return atDepth(event, depth);
+    }
+
+    private static LinkData sourceLinkData(FilteredMap filteredMap, String toApplicationName, ServiceType toServiceType) {
+        LinkKey linkKey = LinkKey.of("APP_A", ServiceType.TEST_STAND_ALONE, toApplicationName, toServiceType);
+        return filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkData(linkKey);
+    }
+
+    private static List<ServiceType> sourceLinkTypes(FilteredMap filteredMap) {
+        return filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkDataList().stream()
+                .map(linkData -> linkData.getToApplication().getServiceType())
+                .toList();
+    }
+
+    @Test
+    public void httpRequestsOfAnLlmCall_areLeftOut() {
+        SpanBo span = newLlmSpan();
+        span.addSpanEvent(atDepth(newLlmEvent(OPENAI, 10, 800, provider(), status("completed")), 1));
+        // the HTTP client of the SDK
+        span.addSpanEvent(newHttpEvent(LLM_DESTINATION, 20, 700, 2, 1001L));
+        // an OTLP HTTP span writes server.port
+        span.addSpanEvent(newHttpEvent(LLM_DESTINATION + ":443", 30, 600, 3, 1002L));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
+
+        assertThat(histogram(llmLinkData(filteredMap, LLM_DESTINATION)).getTotalCount()).isEqualTo(1);
+        assertThat(sourceLinkTypes(filteredMap))
+                .doesNotContain(ServiceType.UNKNOWN)
+                .noneMatch(ServiceType::isRpcClient);
+    }
+
+    @Test
+    public void httpRequestOfAnLlmCall_toAnAgent_isLinkedToItsApplication() {
+        final long gatewaySpanId = 2001L;
+        SpanBo span = newLlmSpan();
+        span.addSpanEvent(atDepth(newLlmEvent(OPENAI, 10, 800, provider(), status("completed")), 1));
+        span.addSpanEvent(newHttpEvent(LLM_DESTINATION, 20, 700, 2, gatewaySpanId));
+        SpanBo gatewaySpan = new TestTraceUtils.SpanBuilder("LLM_GATEWAY", "gateway")
+                .spanId(gatewaySpanId)
+                .parentSpan(span)
+                .startTime(LLM_SPAN_START + 30)
+                .collectorAcceptTime(LLM_SPAN_START + 700)
+                .elapsed(650)
+                .build();
+        ServiceTypeRegistryService llmRegistry = llmRegistry();
+        ApplicationFactory factory = new DefaultApplicationFactory(llmRegistry, mock(ServiceModelResolver.class));
+
+        FilteredMap filteredMap = new FilteredMapBuilder(factory, llmRegistry, new TimeWindow(Range.between(1, 200000)))
+                .addTransaction(List.of(span, gatewaySpan))
+                .build();
+
+        assertThat(llmLinkData(filteredMap, LLM_DESTINATION)).isNotNull();
+        assertThat(sourceLinkData(filteredMap, LLM_DESTINATION, llmRegistry.findServiceType(TestTraceUtils.RPC_TYPE_CODE))).isNotNull();
+        assertThat(sourceLinkTypes(filteredMap)).doesNotContain(ServiceType.UNKNOWN);
+    }
+
+    @Test
+    public void httpRequestsThatDoNotCarryAnLlmCall_areUnknown() {
+        SpanBo span = newLlmSpan();
+        span.addSpanEvent(atDepth(newLlmEvent(OPENAI, 10, 800, provider(), status("completed")), 1));
+        // under the call, to another host: the token request of a cloud credential
+        span.addSpanEvent(newHttpEvent("oauth2.googleapis.com", 20, 100, 2, 1001L));
+        // after the call: the application's own request to the host of the LLM endpoint
+        span.addSpanEvent(newHttpEvent(LLM_DESTINATION, 900, 100, 1, 1002L));
+        // an asynchronous call: an HTTP request in a span chunk is not under the request event in the span
+        span.addSpanEvent(atDepth(newLlmEvent(OPENAI, 1100, 0), 1));
+        span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 1200,
+                newHttpEvent(LLM_DESTINATION, 0, 300, 2, 1003L)));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
+
+        assertThat(sourceLinkData(filteredMap, "oauth2.googleapis.com", ServiceType.UNKNOWN).getTotalCount()).isEqualTo(1);
+        assertThat(sourceLinkData(filteredMap, LLM_DESTINATION, ServiceType.UNKNOWN).getTotalCount()).isEqualTo(2);
     }
 
     /**
