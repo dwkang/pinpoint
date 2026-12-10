@@ -24,7 +24,9 @@ import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
+import com.navercorp.pinpoint.plugin.jdk.httpclient.ClientDestinationScopeAccessor;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.HttpRequestImplClientRequestAdaptor;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.HttpRequestImplGetter;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.JdkHttpClientConstants;
@@ -47,6 +49,11 @@ public class MultiExchangeResponseAsyncInterceptor extends SpanEventSimpleAround
     @Override
     public void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) throws Exception {
         recorder.recordServiceType(JdkHttpClientConstants.JDK_HTTP_CLIENT_INTERNAL);
+        if (target instanceof ClientDestinationScopeAccessor) {
+            // The request is sent on another thread: it takes the client destination scope of the caller from here.
+            final Trace trace = currentTrace();
+            ((ClientDestinationScopeAccessor) target)._$PINPOINT$_setClientDestinationScope(trace != null && ScopeUtils.isClientDestinationScope(trace));
+        }
         if (target instanceof AsyncContextAccessor) {
             final AsyncContext asyncContext = recorder.recordNextAsyncContext();
             AsyncContextAccessorUtils.setAsyncContext(asyncContext, target);

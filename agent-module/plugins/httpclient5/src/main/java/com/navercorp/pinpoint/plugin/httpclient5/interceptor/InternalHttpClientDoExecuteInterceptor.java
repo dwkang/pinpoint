@@ -36,6 +36,7 @@ import com.navercorp.pinpoint.bootstrap.plugin.request.util.CookieRecorderFactor
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityExtractor;
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityRecorder;
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityRecorderFactory;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.util.ArrayArgumentUtils;
 import com.navercorp.pinpoint.plugin.httpclient5.HostUtils;
@@ -114,7 +115,13 @@ public class InternalHttpClientDoExecuteInterceptor extends SpanEventBlockSimple
 
     @Override
     public void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) throws Exception {
-        recorder.recordServiceType(HttpClient5Constants.HTTP_CLIENT5);
+        final Trace trace = currentTrace();
+        if (trace != null && ScopeUtils.isClientDestinationScope(trace)) {
+            // The caller records the destination, e.g. an LLM call of Spring AI. Keep the event out of the server map.
+            recorder.recordServiceType(HttpClient5Constants.HTTP_CLIENT5_INTERNAL);
+        } else {
+            recorder.recordServiceType(HttpClient5Constants.HTTP_CLIENT5);
+        }
     }
 
     @Override

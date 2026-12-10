@@ -77,6 +77,7 @@ public class JdkHttpClientPlugin implements ProfilerPlugin, MatchableTransformTe
             final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
             target.addField(AsyncContextAccessor.class);
             target.addGetter(HttpRequestImplGetter.class, "currentreq");
+            target.addField(ClientDestinationScopeAccessor.class);
 
             final InstrumentMethod responseAsyncMethod = target.getDeclaredMethod("responseAsync", "java.util.concurrent.Executor");
             if (responseAsyncMethod != null) {

@@ -26,6 +26,7 @@ import com.navercorp.pinpoint.bootstrap.plugin.util.SocketAddressUtils;
 import com.navercorp.pinpoint.common.plugin.util.HostAndPort;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.util.ArrayUtils;
+import com.navercorp.pinpoint.plugin.reactor.netty.ClientDestinationScopeAccessor;
 import com.navercorp.pinpoint.plugin.reactor.netty.ReactorNettyConstants;
 import io.netty.channel.Channel;
 import reactor.netty.channel.ChannelOperations;
@@ -56,6 +57,10 @@ public class HttpClientHandlerRequestWithBodyInterceptor extends InjectedAsyncCo
             if (isDebug) {
                 logger.debug("Set asyncContext to args[0]. asyncContext={}", asyncContext);
             }
+        }
+        if (target instanceof ClientDestinationScopeAccessor && arg0 instanceof ClientDestinationScopeAccessor) {
+            final boolean clientDestinationScope = ((ClientDestinationScopeAccessor) target)._$PINPOINT$_getClientDestinationScope();
+            ((ClientDestinationScopeAccessor) arg0)._$PINPOINT$_setClientDestinationScope(clientDestinationScope);
         }
 
         if (trace.canSampled()) {
