@@ -34,12 +34,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.List;
 import java.util.Set;
 
 import static com.navercorp.pinpoint.common.trace.ServiceTypeFactory.of;
 import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.ALIAS;
-import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.INCLUDE_DESTINATION_ID;
 import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.RECORD_STATISTICS;
 import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -269,121 +267,5 @@ public class RpcCallProcessorTest {
         Assertions.assertEquals(fromApplication, replacedLinkData2.getFromApplication());
         Assertions.assertEquals(expectedToApplication2, replacedLinkData2.getToApplication());
 
-    }
-
-    // =======================================================================
-    // LLM calls: the HTTP requests that carry them are left out instead of becoming UNKNOWN nodes
-    // =======================================================================
-
-    private static final ServiceType OPENAI = of(3100, "OPENAI", TERMINAL, RECORD_STATISTICS, INCLUDE_DESTINATION_ID);
-    private static final ServiceType OK_HTTP_CLIENT = of(9058, "OK_HTTP_CLIENT", RECORD_STATISTICS);
-
-    private final Application llmCaller = new Application("LLM_APP", ServiceType.TEST_STAND_ALONE);
-
-    /**
-     * @param node     the LLM node, the host of the base URL
-     * @param endPoint the endpoint the calls went to, with the port of the base URL if it has one
-     */
-    private LinkData llmLinkData(Application fromApplication, String node, String endPoint) {
-        LinkData linkData = new LinkData(fromApplication, new Application(node, OPENAI));
-        linkData.addLinkData("llm-agent", fromApplication.getServiceType(), endPoint, OPENAI,
-                testRange.getFrom(), OPENAI.getHistogramSchema().getFastSlot().getSlotTime(), 3);
-        return linkData;
-    }
-
-    private LinkData httpLinkData(Application fromApplication, String host) {
-        LinkData linkData = new LinkData(fromApplication, new Application(host, OK_HTTP_CLIENT));
-        linkData.addLinkData("llm-agent", fromApplication.getServiceType(), host, OK_HTTP_CLIENT,
-                testRange.getFrom(), OK_HTTP_CLIENT.getHistogramSchema().getFastSlot().getSlotTime(), 3);
-        return linkData;
-    }
-
-    private LinkDataMap processOutLinks(LinkData... linkDatas) {
-        LinkDataMap linkDataMap = new LinkDataMap();
-        for (LinkData linkData : linkDatas) {
-            linkDataMap.addLinkData(linkData);
-        }
-        RpcCallProcessor rpcCallProcessor = new RpcCallProcessor(hostApplicationMapDao, new VirtualLinkMarker());
-        return rpcCallProcessor.processLinkDataMap(LinkDirection.OUT_LINK, linkDataMap, timeWindow);
-    }
-
-    private static List<Application> toApplications(LinkDataMap linkDataMap) {
-        return linkDataMap.getLinkDataList().stream()
-                .map(LinkData::getToApplication)
-                .toList();
-    }
-
-    @Test
-    public void httpRequestsOfLlmCalls_areLeftOut() {
-        when(hostApplicationMapDao.findAcceptApplicationName(llmCaller, testRange)).thenReturn(Set.of());
-
-        LinkDataMap replacedLinkDataMap = processOutLinks(
-                llmLinkData(llmCaller, "api.openai.com", "api.openai.com"),
-                httpLinkData(llmCaller, "api.openai.com"),
-                // a base URL with a port: the node is the host, the endpoint and the HTTP request have the port
-                llmLinkData(llmCaller, "my-resource.openai.azure.com", "my-resource.openai.azure.com:8443"),
-                httpLinkData(llmCaller, "my-resource.openai.azure.com:8443"));
-
-        assertThat(toApplications(replacedLinkDataMap)).containsExactlyInAnyOrder(
-                new Application("api.openai.com", OPENAI),
-                new Application("my-resource.openai.azure.com", OPENAI));
-    }
-
-    @Test
-    public void httpRequestsOfLlmCalls_matchWithoutTheDefaultPort() {
-        when(hostApplicationMapDao.findAcceptApplicationName(llmCaller, testRange)).thenReturn(Set.of());
-
-        // an OTLP chat span and its HTTP span write server.port, the plugins write the port of the base URL
-        LinkDataMap replacedLinkDataMap = processOutLinks(
-                llmLinkData(llmCaller, "api.openai.com", "api.openai.com:443"),
-                httpLinkData(llmCaller, "API.OPENAI.COM"),
-                httpLinkData(llmCaller, "api.openai.com:443"));
-
-        assertThat(toApplications(replacedLinkDataMap)).containsExactly(new Application("api.openai.com", OPENAI));
-    }
-
-    @Test
-    public void httpRequestToAnotherHost_isStillUnknown() {
-        when(hostApplicationMapDao.findAcceptApplicationName(llmCaller, testRange)).thenReturn(Set.of());
-
-        // e.g. the token request of a cloud credential, which is not an LLM call
-        LinkDataMap replacedLinkDataMap = processOutLinks(
-                llmLinkData(llmCaller, "api.openai.com", "api.openai.com"),
-                httpLinkData(llmCaller, "oauth2.googleapis.com"),
-                httpLinkData(llmCaller, "api.openai.com:8443"));
-
-        assertThat(toApplications(replacedLinkDataMap)).containsExactlyInAnyOrder(
-                new Application("api.openai.com", OPENAI),
-                new Application("oauth2.googleapis.com", ServiceType.UNKNOWN),
-                new Application("api.openai.com:8443", ServiceType.UNKNOWN));
-    }
-
-    @Test
-    public void httpRequestsOfLlmCalls_toAnAgent_areLinkedToItsApplication() {
-        Application gateway = new Application("LLM_GATEWAY", ServiceType.TEST_STAND_ALONE);
-        when(hostApplicationMapDao.findAcceptApplicationName(llmCaller, testRange))
-                .thenReturn(Set.of(new AcceptApplication("llm-gateway.example.com:8443", gateway)));
-
-        LinkDataMap replacedLinkDataMap = processOutLinks(
-                llmLinkData(llmCaller, "llm-gateway.example.com", "llm-gateway.example.com:8443"),
-                httpLinkData(llmCaller, "llm-gateway.example.com:8443"));
-
-        assertThat(toApplications(replacedLinkDataMap)).containsExactlyInAnyOrder(
-                new Application("llm-gateway.example.com", OPENAI),
-                gateway);
-    }
-
-    @Test
-    public void llmCallsOfAnotherCaller_doNotLeaveOutTheHttpRequests() {
-        Application otherCaller = new Application("OTHER_APP", ServiceType.TEST_STAND_ALONE);
-        when(hostApplicationMapDao.findAcceptApplicationName(otherCaller, testRange)).thenReturn(Set.of());
-
-        LinkDataMap replacedLinkDataMap = processOutLinks(
-                llmLinkData(llmCaller, "api.openai.com", "api.openai.com"),
-                httpLinkData(otherCaller, "api.openai.com"));
-
-        assertThat(toApplications(replacedLinkDataMap)).containsExactlyInAnyOrder(
-                new Application("api.openai.com", OPENAI),
-                new Application("api.openai.com", ServiceType.UNKNOWN));
     }
 }

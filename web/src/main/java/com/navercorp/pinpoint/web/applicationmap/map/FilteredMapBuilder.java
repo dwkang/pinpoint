@@ -21,7 +21,6 @@ import com.navercorp.pinpoint.applicationmap.rawdata.LinkDataDuplexMap;
 import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.ApplicationFactory;
 import com.navercorp.pinpoint.common.server.bo.BasicSpan;
-import com.navercorp.pinpoint.common.server.bo.LocalAsyncIdBo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
@@ -54,9 +53,7 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,9 +65,6 @@ import java.util.Objects;
 public class FilteredMapBuilder {
 
     private final Logger logger = LogManager.getLogger(this.getClass());
-
-    // the next async id of a span event that made no asynchronous call (SpanEventBo)
-    private static final int NO_ASYNC_ID = -1;
 
     private final ApplicationFactory applicationFactory;
 
@@ -430,129 +424,21 @@ public class FilteredMapBuilder {
         /*
          * add span event statistics
          */
-        final Map<Integer, LlmCallHosts> asyncLlmCalls = findAsyncLlmCalls(span);
-
         SpanAcceptor acceptor = new SpanReader(Collections.singletonList(span));
         acceptor.accept(new SpanVisitor() {
-            private final LlmCallScope llmCallScope = new LlmCallScope();
-            private BasicSpan basicSpan;
-
             @Override
             public boolean visit(BasicSpan basicSpan, SpanEventBo spanEventBo) {
-                if (this.basicSpan != basicSpan) {
-                    this.basicSpan = basicSpan;
-                    llmCallScope.start(asyncLlmCalls.get(asyncIdOf(basicSpan)));
-                }
                 // the event of an asynchronous call is in a span chunk, and starts relative to the chunk's key time
                 final long baseTime = basicSpan instanceof SpanChunkBo spanChunkBo ? spanChunkBo.getKeyTimeMillis() : span.getStartTimeMillis();
                 final ServiceType eventServiceType = registry.findServiceType(spanEventBo.getServiceType());
-                final LlmCallHosts enclosingLlmCallHosts = llmCallScope.visit(spanEventBo, eventServiceType.isLlm());
                 if (eventServiceType.isLlm()) {
                     addLlmNode(span, baseTime, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
                 } else {
-                    addNode(span, baseTime, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType,
-                            enclosingLlmCallHosts);
+                    addNode(span, baseTime, transactionSpanMap, srcApplication, outLinkDataMap, spanEventBo, eventServiceType);
                 }
                 return SpanVisitor.REJECT;
             }
         });
-    }
-
-    /**
-     * The LLM calls that span chunks of the span are under, by the async id of the chunks: the chunk of an
-     * asynchronous call made under an LLM event, such as the HTTP request that an LLM SDK sends from a thread of its
-     * own, and the chunks of the asynchronous calls made in such a chunk (the HTTP client's own dispatch).
-     */
-    private Map<Integer, LlmCallHosts> findAsyncLlmCalls(SpanBo span) {
-        final List<SpanChunkBo> spanChunks = span.getSpanChunkBoList();
-        if (CollectionUtils.isEmpty(spanChunks)) {
-            return Collections.emptyMap();
-        }
-        final Map<Integer, LlmCallHosts> asyncLlmCalls = new HashMap<>();
-        final LlmCallScope llmCallScope = new LlmCallScope();
-        llmCallScope.start(null);
-        collectAsyncLlmCalls(span.getSpanEventBoList(), llmCallScope, asyncLlmCalls);
-        // the agent takes an async id when the context of the call is recorded, so the chunk of a call comes after
-        // the chunk that made the call
-        final List<SpanChunkBo> chunksByAsyncId = new ArrayList<>(spanChunks);
-        chunksByAsyncId.sort(Comparator.comparingInt(FilteredMapBuilder::asyncIdOf));
-        for (SpanChunkBo spanChunk : chunksByAsyncId) {
-            llmCallScope.start(asyncLlmCalls.get(asyncIdOf(spanChunk)));
-            collectAsyncLlmCalls(spanChunk.getSpanEventBoList(), llmCallScope, asyncLlmCalls);
-        }
-        return asyncLlmCalls;
-    }
-
-    private void collectAsyncLlmCalls(List<SpanEventBo> spanEvents, LlmCallScope llmCallScope, Map<Integer, LlmCallHosts> asyncLlmCalls) {
-        if (CollectionUtils.isEmpty(spanEvents)) {
-            return;
-        }
-        for (SpanEventBo spanEvent : spanEvents) {
-            final ServiceType eventServiceType = registry.findServiceType(spanEvent.getServiceType());
-            llmCallScope.visit(spanEvent, eventServiceType.isLlm());
-            final LlmCallHosts hosts = llmCallScope.current();
-            if (hosts != null && spanEvent.getNextAsyncId() != NO_ASYNC_ID) {
-                asyncLlmCalls.putIfAbsent(spanEvent.getNextAsyncId(), hosts);
-            }
-        }
-    }
-
-    private static int asyncIdOf(BasicSpan basicSpan) {
-        if (basicSpan instanceof SpanChunkBo spanChunk) {
-            final LocalAsyncIdBo localAsyncId = spanChunk.getLocalAsyncId();
-            if (localAsyncId != null) {
-                return localAsyncId.getAsyncId();
-            }
-        }
-        return NO_ASYNC_ID;
-    }
-
-    /**
-     * The LLM call that the span events of a span or of a span chunk are under. The events come in the order of their
-     * sequence, so an event is under the LLM event before it while its depth is greater than the depth of that event.
-     * The events of a span chunk that an LLM call made are all under that call.
-     */
-    private static final class LlmCallScope {
-        private int depth;
-        // null when the events are under no LLM call
-        private LlmCallHosts hosts;
-
-        /**
-         * Starts the events of a span or of a span chunk.
-         *
-         * @param chunkLlmCallHosts the hosts of the LLM call that the span chunk is under, or null
-         */
-        void start(LlmCallHosts chunkLlmCallHosts) {
-            this.hosts = chunkLlmCallHosts;
-            this.depth = Integer.MIN_VALUE;
-        }
-
-        /**
-         * @return the hosts of the LLM call that the event is under, or null when it is under none
-         */
-        LlmCallHosts visit(SpanEventBo spanEvent, boolean llmEvent) {
-            if (this.hosts != null && spanEvent.getDepth() <= this.depth) {
-                this.hosts = null;
-            }
-            final LlmCallHosts enclosing = this.hosts;
-            if (llmEvent) {
-                if (this.hosts == null) {
-                    this.hosts = new LlmCallHosts();
-                    this.depth = spanEvent.getDepth();
-                }
-                // an LLM call under another one (a chat span under an agent span) adds its own hosts
-                this.hosts.add(spanEvent.getDestinationId());
-                this.hosts.add(spanEvent.getEndPoint());
-            }
-            return enclosing;
-        }
-
-        /**
-         * @return the hosts of the LLM call that the last event is under or is, or null
-         */
-        LlmCallHosts current() {
-            return hosts;
-        }
     }
 
     /**
@@ -580,11 +466,9 @@ public class FilteredMapBuilder {
     }
 
     /**
-     * @param baseTime              the start time of the span or the span chunk that the span event is in
-     * @param enclosingLlmCallHosts the hosts of the LLM call that the span event is under, or null when it is under none
+     * @param baseTime the start time of the span or the span chunk that the span event is in
      */
-    private void addNode(SpanBo span, long baseTime, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType,
-                         LlmCallHosts enclosingLlmCallHosts) {
+    private void addNode(SpanBo span, long baseTime, MultiValueMap<Long, SpanBo> transactionSpanMap, Application srcApplication, LinkDataMap outLinkDataMap, SpanEventBo spanEvent, ServiceType eventServiceType) {
         ServiceType destServiceType = eventServiceType;
         final Service service = srcApplication.getService();
 
@@ -608,10 +492,6 @@ public class FilteredMapBuilder {
 
                 Application replacedApplication = applicationHashMap.get(spanEvent.getDestinationId());
                 if (replacedApplication == null) {
-                    if (enclosingLlmCallHosts != null && enclosingLlmCallHosts.contains(spanEvent.getDestinationId())) {
-                        // the HTTP request of the LLM call that the event is under, which its LLM node already draws
-                        return;
-                    }
                     destServiceType = ServiceType.UNKNOWN;
                 } else {
                     //replace with alias instead of Unkown when exists
