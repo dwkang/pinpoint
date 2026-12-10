@@ -22,9 +22,7 @@ import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.applicationmap.dao.HostApplicationMapDao;
 import com.navercorp.pinpoint.web.applicationmap.link.LinkDirection;
 import com.navercorp.pinpoint.applicationmap.map.AcceptApplication;
-import com.navercorp.pinpoint.web.applicationmap.map.LlmCallHosts;
 import com.navercorp.pinpoint.web.applicationmap.map.VirtualLinkMarker;
-import com.navercorp.pinpoint.applicationmap.rawdata.LinkCallData;
 import com.navercorp.pinpoint.applicationmap.rawdata.LinkData;
 import com.navercorp.pinpoint.applicationmap.rawdata.LinkDataMap;
 import com.navercorp.pinpoint.common.server.bo.Application;
@@ -34,9 +32,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,9 +40,6 @@ import java.util.concurrent.ConcurrentMap;
 
 /**
  * Replaces link data pointing to domains into applications if the target has an agent installed.
- * <p>
- * A domain with no agent becomes an UNKNOWN node, unless the caller's LLM calls went to it: then the RPC calls are
- * the HTTP requests of those calls, which their LLM node already draws, and are left out ({@link LlmCallHosts}).
  *
  * @author HyunGil Jeong
  */
@@ -70,39 +63,16 @@ public class RpcCallProcessor implements LinkDataMapProcessor {
     @Override
     public LinkDataMap processLinkDataMap(LinkDirection direction, LinkDataMap linkDataMap, TimeWindow timeWindow) {
         final Range range = timeWindow.getWindowRange();
-        final Map<Application, LlmCallHosts> llmCallHosts = findLlmCallHosts(linkDataMap);
         final LinkDataMap replacedLinkDataMap = new LinkDataMap();
         for (LinkData linkData : linkDataMap.getLinkDataList()) {
-            final List<LinkData> replacedLinkDatas = replaceLinkData(direction, linkData, range, llmCallHosts);
-            for (LinkData replacedLinkData : replacedLinkDatas) {
+            final List<LinkData> replacedLinkDatas = replaceLinkData(direction, linkData, range);
+            for (LinkData replacedLinkData : replacedLinkDatas)
                 replacedLinkDataMap.addLinkData(replacedLinkData);
-            }
         }
         return replacedLinkDataMap;
     }
 
-    /**
-     * The hosts of the LLM calls of each caller among the links: the endpoints the calls went to, and the LLM nodes
-     * that they are drawn as.
-     */
-    private Map<Application, LlmCallHosts> findLlmCallHosts(LinkDataMap linkDataMap) {
-        final Map<Application, LlmCallHosts> llmCallHosts = new HashMap<>();
-        for (LinkData linkData : linkDataMap.getLinkDataList()) {
-            final Application toApplication = linkData.getToApplication();
-            if (!toApplication.getServiceType().isLlm()) {
-                continue;
-            }
-            final LlmCallHosts hosts = llmCallHosts.computeIfAbsent(linkData.getFromApplication(), application -> new LlmCallHosts());
-            hosts.add(toApplication.getApplicationName());
-            for (LinkCallData linkCallData : linkData.getLinkCallDataMap().getLinkDataList()) {
-                hosts.add(linkCallData.getTarget().getApplicationName());
-            }
-        }
-        return llmCallHosts;
-    }
-
-    private List<LinkData> replaceLinkData(LinkDirection direction, LinkData linkData, Range range,
-                                           Map<Application, LlmCallHosts> llmCallHosts) {
+    private List<LinkData> replaceLinkData(LinkDirection direction, LinkData linkData, Range range) {
         final Application toApplication = linkData.getToApplication();
         if (toApplication.getServiceType().isRpcClient() || toApplication.getServiceType().isQueue()) {
             // rpc client's destination could have an agent installed in which case the link data must be replaced to point
@@ -130,12 +100,6 @@ public class RpcCallProcessor implements LinkDataMapProcessor {
                 if (toApplication.getServiceType().isQueue()) {
                     return Collections.singletonList(linkData);
                 } else {
-                    final LlmCallHosts hosts = llmCallHosts.get(linkData.getFromApplication());
-                    if (hosts != null && hosts.contains(toApplication.getApplicationName())) {
-                        // the HTTP requests of LLM calls, which their LLM node already draws
-                        logger.debug("Leaving out the RPC calls of LLM calls. {} {}", direction, linkData);
-                        return Collections.emptyList();
-                    }
                     final Application unknown = new Application(toApplication.getService(), toApplication.getApplicationName(), ServiceType.UNKNOWN);
                     final LinkData unknownLinkData = LinkData.copyOf(linkData.getFromApplication(), unknown, linkData.getLinkCallDataMap());
                     return Collections.singletonList(unknownLinkData);
