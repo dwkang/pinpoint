@@ -25,6 +25,8 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -39,8 +41,16 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
     static final String ANTHROPIC_RESPONSE_SUFFIX = "-20250929";
     static final String COMPLETION_ID = "chatcmpl-it-sync";
     static final String MESSAGE_ID = "msg_it_sync";
+    static final String COMPLETION_STREAM_ID = "chatcmpl-it-stream";
+    static final String MESSAGE_STREAM_ID = "msg_it_stream";
+    /** role, "Hello", " world", finish_reason stop, and the usage chunk, which Spring AI asks for (include_usage) */
+    static final int COMPLETION_STREAM_CHUNKS = 5;
+    /** message_start, content_block_start, two text deltas, content_block_stop, message_delta, message_stop */
+    static final int MESSAGE_STREAM_EVENTS = 7;
 
     private static final Pattern MODEL = Pattern.compile("\"model\"\\s*:\\s*\"([^\"]*)\"");
+    private static final Pattern STREAM = Pattern.compile("\"stream\"\\s*:\\s*true");
+    private static final Pattern INCLUDE_USAGE = Pattern.compile("\"include_usage\"\\s*:\\s*true");
 
     private final HttpServer server;
     private final ExecutorService executor;
@@ -98,10 +108,15 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
             final String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             final String path = exchange.getRequestURI().getPath();
             final String model = find(body);
+            final boolean stream = STREAM.matcher(body).find();
             if (path.endsWith("/chat/completions")) {
                 if (MODEL_RATE_LIMITED.equals(model)) {
                     rateLimited(exchange, "{\"error\":{\"message\":\"Rate limit reached (simulated)\",\"type\":\"requests\","
                             + "\"param\":null,\"code\":\"rate_limit_exceeded\"}}");
+                    return;
+                }
+                if (stream) {
+                    sendEvents(exchange, completionStream(model, INCLUDE_USAGE.matcher(body).find()));
                     return;
                 }
                 send(exchange, 200, completion(model));
@@ -109,6 +124,10 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
                 if (MODEL_RATE_LIMITED.equals(model)) {
                     rateLimited(exchange, "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\","
                             + "\"message\":\"Rate limit reached (simulated)\"}}");
+                    return;
+                }
+                if (stream) {
+                    sendEvents(exchange, messageStream(model));
                     return;
                 }
                 send(exchange, 200, message(model));
@@ -138,6 +157,61 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
                 + "],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":321,"
                 + "\"cache_creation_input_tokens\":64,\"cache_read_input_tokens\":128,\"output_tokens\":45,"
                 + "\"service_tier\":\"standard\"}}";
+    }
+
+    private static List<String> completionStream(String model, boolean includeUsage) {
+        final List<String> events = new ArrayList<>(List.of(
+                "data: " + chunk(model, "{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null}", null) + "\n\n",
+                "data: " + chunk(model, "{\"content\":\"Hello\"}", null) + "\n\n",
+                "data: " + chunk(model, "{\"content\":\" world\"}", null) + "\n\n",
+                "data: " + chunk(model, "{}", "stop") + "\n\n"));
+        if (includeUsage) {
+            events.add("data: {\"id\":\"" + COMPLETION_STREAM_ID + "\",\"object\":\"chat.completion.chunk\",\"created\":1764460800,"
+                    + "\"model\":\"" + model + OPENAI_RESPONSE_SUFFIX + "\",\"choices\":[],"
+                    + "\"usage\":{\"prompt_tokens\":210,\"completion_tokens\":37,\"total_tokens\":247}}\n\n");
+        }
+        events.add("data: [DONE]\n\n");
+        return events;
+    }
+
+    private static String chunk(String model, String delta, String finishReason) {
+        final String reason = finishReason == null ? "null" : "\"" + finishReason + "\"";
+        return "{\"id\":\"" + COMPLETION_STREAM_ID + "\",\"object\":\"chat.completion.chunk\",\"created\":1764460800,"
+                + "\"model\":\"" + model + OPENAI_RESPONSE_SUFFIX + "\",\"system_fingerprint\":\"fp_it\","
+                + "\"choices\":[{\"index\":0,\"delta\":" + delta + ",\"logprobs\":null,\"finish_reason\":" + reason + "}]}";
+    }
+
+    private static List<String> messageStream(String model) {
+        return List.of(
+                event("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"" + MESSAGE_STREAM_ID + "\","
+                        + "\"type\":\"message\",\"role\":\"assistant\",\"model\":\"" + model + ANTHROPIC_RESPONSE_SUFFIX + "\","
+                        + "\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":210,"
+                        + "\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":100,\"output_tokens\":1}}}"),
+                event("content_block_start", "{\"type\":\"content_block_start\",\"index\":0,"
+                        + "\"content_block\":{\"type\":\"text\",\"text\":\"\",\"citations\":null}}"),
+                event("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,"
+                        + "\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}"),
+                event("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,"
+                        + "\"delta\":{\"type\":\"text_delta\",\"text\":\" world\"}}"),
+                event("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}"),
+                event("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\","
+                        + "\"stop_sequence\":null},\"usage\":{\"output_tokens\":37}}"),
+                event("message_stop", "{\"type\":\"message_stop\"}"));
+    }
+
+    private static String event(String name, String data) {
+        return "event: " + name + "\ndata: " + data + "\n\n";
+    }
+
+    private static void sendEvents(HttpExchange exchange, List<String> events) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        try (OutputStream out = exchange.getResponseBody()) {
+            for (String event : events) {
+                out.write(event.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+        }
     }
 
     private static void rateLimited(HttpExchange exchange, String json) throws IOException {
