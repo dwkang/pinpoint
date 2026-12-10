@@ -55,11 +55,13 @@ import java.security.ProtectionDomain;
  *   call builds take its AsyncContext to the HTTP send, which the SDK runs on another thread;</li>
  *   <li>streaming: state is stored on the returned StreamResponse wrapper, and when {@code stream()} is called its
  *   captured {@code $transform} is swapped for an event-observing one, and the stream it maps ({@code $this_map})
- *   for one that observes what the SDK throws while it reads the stream.</li>
+ *   for one that observes what the SDK throws while it reads the stream. The createStreaming of the raw-response
+ *   API is recorded too: its response is parsed right away, as createStreaming itself does.</li>
  * </ul>
  */
 public class AnthropicPlugin implements ProfilerPlugin, MatchableTransformTemplateAware {
     static final String MESSAGE_SERVICE = "com.anthropic.services.blocking.MessageServiceImpl";
+    static final String MESSAGE_SERVICE_RAW = "com.anthropic.services.blocking.MessageServiceImpl$WithRawResponseImpl";
     static final String MESSAGE_SERVICE_ASYNC = "com.anthropic.services.async.MessageServiceAsyncImpl";
     /** Anonymous object created by the internal extension {@code StreamResponse<T>.map(transform)} in StreamResponse.kt. */
     static final String STREAM_RESPONSE_MAP = "com.anthropic.core.http.StreamResponseKt$map$1";
@@ -91,6 +93,7 @@ public class AnthropicPlugin implements ProfilerPlugin, MatchableTransformTempla
         logger.info("{} config:{}", this.getClass().getSimpleName(), config);
 
         transformTemplate.transform(MESSAGE_SERVICE, MessageServiceTransform.class);
+        transformTemplate.transform(MESSAGE_SERVICE_RAW, MessageServiceRawTransform.class);
         transformTemplate.transform(CLIENT_OPTIONS, ClientOptionsTransform.class);
         transformTemplate.transform(CLOSING_HTTP_CLIENT, ClosingHttpClientTransform.class);
         transformTemplate.transform(OKHTTP_HTTP_CLIENT, OkHttpHttpClientTransform.class,
@@ -124,8 +127,26 @@ public class AnthropicPlugin implements ProfilerPlugin, MatchableTransformTempla
             }
             final InstrumentMethod createStreaming = target.getDeclaredMethod("createStreaming", CREATE_PARAMS, REQUEST_OPTIONS);
             if (createStreaming != null) {
-                createStreaming.addInterceptor(MessageCreateStreamingInterceptor.class);
+                createStreaming.addScopedInterceptor(MessageCreateStreamingInterceptor.class, AnthropicConstants.STREAM_CALL_SCOPE, ExecutionPolicy.BOUNDARY);
             }
+            return target.toBytecode();
+        }
+    }
+
+    /**
+     * The raw-response API: its createStreaming, which Spring AI calls, returns the response before parsing it. Inside
+     * createStreaming of the service the scope leaves it to the outer call.
+     */
+    public static class MessageServiceRawTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            final InstrumentMethod createStreaming = target.getDeclaredMethod("createStreaming", CREATE_PARAMS, REQUEST_OPTIONS);
+            if (createStreaming == null) {
+                return null;
+            }
+            addClientOptionsGetter(target);
+            createStreaming.addScopedInterceptor(MessageCreateStreamingInterceptor.class, AnthropicConstants.STREAM_CALL_SCOPE, ExecutionPolicy.BOUNDARY);
             return target.toBytecode();
         }
     }
