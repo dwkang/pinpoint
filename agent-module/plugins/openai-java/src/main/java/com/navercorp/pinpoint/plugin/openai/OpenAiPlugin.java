@@ -16,13 +16,16 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.navercorp.pinpoint.bootstrap.async.AsyncContextAccessor;
 import com.navercorp.pinpoint.bootstrap.instrument.InstrumentClass;
 import com.navercorp.pinpoint.bootstrap.instrument.InstrumentException;
 import com.navercorp.pinpoint.bootstrap.instrument.InstrumentMethod;
 import com.navercorp.pinpoint.bootstrap.instrument.Instrumentor;
+import com.navercorp.pinpoint.bootstrap.instrument.MethodFilters;
 import com.navercorp.pinpoint.bootstrap.instrument.transformer.MatchableTransformTemplate;
 import com.navercorp.pinpoint.bootstrap.instrument.transformer.MatchableTransformTemplateAware;
 import com.navercorp.pinpoint.bootstrap.instrument.transformer.TransformCallback;
+import com.navercorp.pinpoint.bootstrap.interceptor.scope.ExecutionPolicy;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPlugin;
@@ -30,9 +33,13 @@ import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPluginSetupContext;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateAsyncInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateStreamingInterceptor;
+import com.navercorp.pinpoint.plugin.openai.interceptor.HttpClientExecuteAsyncInterceptor;
+import com.navercorp.pinpoint.plugin.openai.interceptor.RequestOptionsConstructorInterceptor;
+import com.navercorp.pinpoint.plugin.openai.interceptor.RequestOptionsDeriveInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.StreamResponseCloseInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.StreamResponseStreamInterceptor;
 
+import java.lang.reflect.Modifier;
 import java.security.ProtectionDomain;
 
 /**
@@ -42,7 +49,8 @@ import java.security.ProtectionDomain;
  * <ul>
  *   <li>sync: the top-level {@code ChatCompletionServiceImpl.create} is intercepted, which already
  *   returns the parsed ChatCompletion (the raw-response API used directly is not covered);</li>
- *   <li>async: a {@code whenComplete} callback is attached to the returned future;</li>
+ *   <li>async: a {@code whenComplete} callback is attached to the returned future, and the RequestOptions that the
+ *   call builds take its AsyncContext to the HTTP send, which the SDK runs on another thread;</li>
  *   <li>streaming: state is stored on the returned StreamResponse wrapper, and when {@code stream()} is called its
  *   captured {@code $transform} is swapped for a chunk-observing one, and the stream it maps ({@code $this_map})
  *   for one that observes what the SDK throws while it reads the stream.</li>
@@ -59,6 +67,9 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
 
     static final String CREATE_PARAMS = "com.openai.models.chat.completions.ChatCompletionCreateParams";
     static final String REQUEST_OPTIONS = "com.openai.core.RequestOptions";
+    static final String HTTP_REQUEST = "com.openai.core.http.HttpRequest";
+    /** The HTTP client of openai-java-client-okhttp, which the OkHttp plugin traces once its thread has a trace. */
+    static final String OKHTTP_HTTP_CLIENT = "com.openai.client.okhttp.OkHttpClient";
 
     private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
     private MatchableTransformTemplate transformTemplate;
@@ -75,6 +86,8 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
         transformTemplate.transform(CHAT_COMPLETION_SERVICE, ChatCompletionServiceTransform.class);
         if (config.isAsyncEnable()) {
             transformTemplate.transform(CHAT_COMPLETION_SERVICE_ASYNC, ChatCompletionServiceAsyncTransform.class);
+            transformTemplate.transform(REQUEST_OPTIONS, RequestOptionsTransform.class);
+            transformTemplate.transform(OKHTTP_HTTP_CLIENT, OkHttpHttpClientTransform.class);
         }
         if (config.isStreamEnable()) {
             transformTemplate.transform(STREAM_RESPONSE_MAP, StreamResponseMapTransform.class);
@@ -113,8 +126,42 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
 
             final InstrumentMethod create = target.getDeclaredMethod("create", CREATE_PARAMS, REQUEST_OPTIONS);
             if (create != null) {
-                create.addInterceptor(ChatCompletionCreateAsyncInterceptor.class);
+                create.addScopedInterceptor(ChatCompletionCreateAsyncInterceptor.class, OpenAiConstants.ASYNC_CALL_SCOPE, ExecutionPolicy.BOUNDARY);
             }
+            return target.toBytecode();
+        }
+    }
+
+    /**
+     * RequestOptions carries the AsyncContext of an async call from create to the HTTP send: the SDK passes the same
+     * instance to every attempt of the call, while it builds a new HttpRequest for each.
+     */
+    public static class RequestOptionsTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            target.addField(AsyncContextAccessor.class);
+            for (InstrumentMethod constructor : target.getDeclaredConstructors()) {
+                constructor.addScopedInterceptor(RequestOptionsConstructorInterceptor.class, OpenAiConstants.ASYNC_CALL_SCOPE, ExecutionPolicy.INTERNAL);
+            }
+            for (InstrumentMethod method : target.getDeclaredMethods(MethodFilters.modifierNot(Modifier.STATIC))) {
+                if (REQUEST_OPTIONS.equals(method.getReturnType())) {
+                    method.addInterceptor(RequestOptionsDeriveInterceptor.class);
+                }
+            }
+            return target.toBytecode();
+        }
+    }
+
+    public static class OkHttpHttpClientTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            final InstrumentMethod executeAsync = target.getDeclaredMethod("executeAsync", HTTP_REQUEST, REQUEST_OPTIONS);
+            if (executeAsync == null) {
+                return null;
+            }
+            executeAsync.addInterceptor(HttpClientExecuteAsyncInterceptor.class);
             return target.toBytecode();
         }
     }
