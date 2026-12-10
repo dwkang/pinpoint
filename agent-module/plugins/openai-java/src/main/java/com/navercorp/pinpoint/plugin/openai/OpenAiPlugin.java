@@ -30,8 +30,10 @@ import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPlugin;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPluginSetupContext;
+import com.navercorp.pinpoint.plugin.openai.interceptor.AsyncStreamResponseConstructorInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateAsyncInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateInterceptor;
+import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateStreamingAsyncInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.ChatCompletionCreateStreamingInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.HttpClientExecuteAsyncInterceptor;
 import com.navercorp.pinpoint.plugin.openai.interceptor.RequestOptionsConstructorInterceptor;
@@ -53,7 +55,10 @@ import java.security.ProtectionDomain;
  *   call builds take its AsyncContext to the HTTP send, which the SDK runs on another thread;</li>
  *   <li>streaming: state is stored on the returned StreamResponse wrapper, and when {@code stream()} is called its
  *   captured {@code $transform} is swapped for a chunk-observing one, and the stream it maps ({@code $this_map})
- *   for one that observes what the SDK throws while it reads the stream.</li>
+ *   for one that observes what the SDK throws while it reads the stream;</li>
+ *   <li>async streaming: the AsyncStreamResponse built inside the call reads the StreamResponse of a future it
+ *   captures ({@code $this_toAsync}), which is swapped for one that first attaches the stream state to that
+ *   StreamResponse, so the stream is observed as above.</li>
  * </ul>
  */
 public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateAware {
@@ -64,6 +69,10 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
     static final String STREAM_TRANSFORM_FIELD = "$transform";
     /** The stream the wrapper maps: the receiver of the extension, which Kotlin captures as {@code $this_map}. */
     static final String STREAM_SOURCE_FIELD = "$this_map";
+    /** Anonymous object created by the internal extension {@code CompletableFuture<StreamResponse<T>>.toAsync(executor)}. */
+    static final String ASYNC_STREAM_RESPONSE = "com.openai.core.http.AsyncStreamResponseKt$toAsync$1";
+    /** The future of the StreamResponse that the AsyncStreamResponse reads, which Kotlin captures as {@code $this_toAsync}. */
+    static final String STREAM_FUTURE_FIELD = "$this_toAsync";
 
     static final String CREATE_PARAMS = "com.openai.models.chat.completions.ChatCompletionCreateParams";
     static final String REQUEST_OPTIONS = "com.openai.core.RequestOptions";
@@ -88,6 +97,9 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
             transformTemplate.transform(CHAT_COMPLETION_SERVICE_ASYNC, ChatCompletionServiceAsyncTransform.class);
             transformTemplate.transform(REQUEST_OPTIONS, RequestOptionsTransform.class);
             transformTemplate.transform(OKHTTP_HTTP_CLIENT, OkHttpHttpClientTransform.class);
+            if (config.isStreamEnable()) {
+                transformTemplate.transform(ASYNC_STREAM_RESPONSE, AsyncStreamResponseTransform.class);
+            }
         }
         if (config.isStreamEnable()) {
             transformTemplate.transform(STREAM_RESPONSE_MAP, StreamResponseMapTransform.class);
@@ -127,6 +139,34 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
             final InstrumentMethod create = target.getDeclaredMethod("create", CREATE_PARAMS, REQUEST_OPTIONS);
             if (create != null) {
                 create.addScopedInterceptor(ChatCompletionCreateAsyncInterceptor.class, OpenAiConstants.ASYNC_CALL_SCOPE, ExecutionPolicy.BOUNDARY);
+            }
+            final InstrumentMethod createStreaming = target.getDeclaredMethod("createStreaming", CREATE_PARAMS, REQUEST_OPTIONS);
+            if (createStreaming != null) {
+                createStreaming.addScopedInterceptor(ChatCompletionCreateStreamingAsyncInterceptor.class, OpenAiConstants.ASYNC_CALL_SCOPE, ExecutionPolicy.BOUNDARY);
+            }
+            return target.toBytecode();
+        }
+    }
+
+    /**
+     * The AsyncStreamResponse of an async createStreaming: built inside the call, it takes a future of the StreamResponse
+     * that carries the call's stream state.
+     */
+    public static class AsyncStreamResponseTransform implements TransformCallback {
+        private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
+
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            if (!target.hasField(STREAM_FUTURE_FIELD)) {
+                // Layout changed: async streaming falls back to the request event only.
+                logger.info("{} has no {} field. OpenAI async stream completion tracking disabled.", className, STREAM_FUTURE_FIELD);
+                return null;
+            }
+            target.addGetter(StreamFutureGetter.class, STREAM_FUTURE_FIELD);
+            target.addSetter(StreamFutureSetter.class, STREAM_FUTURE_FIELD, true);
+            for (InstrumentMethod constructor : target.getDeclaredConstructors()) {
+                constructor.addScopedInterceptor(AsyncStreamResponseConstructorInterceptor.class, OpenAiConstants.ASYNC_CALL_SCOPE, ExecutionPolicy.INTERNAL);
             }
             return target.toBytecode();
         }

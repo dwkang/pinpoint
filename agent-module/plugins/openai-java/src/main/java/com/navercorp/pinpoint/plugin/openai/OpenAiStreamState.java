@@ -52,6 +52,8 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
     /** The request half, recorded with the rest of the call when the stream completes. */
     private final OpenAiCall call;
     private final AtomicBoolean completed = new AtomicBoolean(false);
+    /** An async stream only: its AsyncStreamResponse took the state to the StreamResponse that it reads. */
+    private volatile boolean attached;
 
     // Chunks are consumed by one thread at a time; close() may come from another, hence volatile.
     private volatile long firstChunkNanos;
@@ -88,6 +90,19 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
 
     public boolean isCompleted() {
         return completed.get();
+    }
+
+    /** The context the completion is recorded under, which the RequestOptions of an async stream carry too. */
+    public AsyncContext asyncContext() {
+        return asyncContext;
+    }
+
+    public void markAttached() {
+        this.attached = true;
+    }
+
+    public boolean isAttached() {
+        return attached;
     }
 
     public void onChunk(Object chunkObject) {
@@ -160,6 +175,11 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
         final String closeStatus = finishedChoices >= expectedChoices
                 ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_CLOSED;
         complete(closeStatus, null);
+    }
+
+    /** The StreamResponse cannot carry the state: the call is recorded without the end of the stream. */
+    public void onUnobserved() {
+        complete(null, null);
     }
 
     private void complete(String status, Throwable throwable) {
