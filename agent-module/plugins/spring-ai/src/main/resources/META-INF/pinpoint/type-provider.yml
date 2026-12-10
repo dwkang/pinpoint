@@ -1,0 +1,15 @@
+# A tool that Spring AI runs for the model: an event of the call tree, not a server map node, so it has no statistics.
+# 5056 sits with the Spring types (5050~5071). spring_ai.tool.name (432) follows the keys of the LLM SDK plugins
+# (openai.* 428~429, anthropic.* 430~431).
+serviceTypes:
+    - code: 5056
+      name: 'SPRING_AI_TOOL'
+      matcher:
+          type: 'exact'
+          code: 432 # spring_ai.tool.name
+
+annotationKeys:
+    - code: 432
+      name: 'spring_ai.tool.name'
+      property:
+          viewInRecordSet: true

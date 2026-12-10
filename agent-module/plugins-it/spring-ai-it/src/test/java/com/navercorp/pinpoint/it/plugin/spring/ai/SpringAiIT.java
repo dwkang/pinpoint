@@ -32,11 +32,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.execution.ToolExecutionException;
+import org.springframework.ai.tool.function.FunctionToolCallback;
+import org.springframework.ai.tool.method.MethodToolCallback;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Map;
 
 import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.annotation;
 import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.anyAnnotationValue;
@@ -60,6 +69,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
         "com.fasterxml.jackson.core:jackson-annotations:[2.21]", PluginITConstants.VERSION})
 public class SpringAiIT {
     private static final String OK_HTTP_CLIENT_INTERNAL = "OK_HTTP_CLIENT_INTERNAL";
+    private static final String SPRING_AI_TOOL = "SPRING_AI_TOOL";
+    private static final String TOOL_NAME = "spring_ai.tool.name";
 
     private static final String PROVIDER_NAME = "gen_ai.provider.name";
     private static final String OPERATION_NAME = "gen_ai.operation.name";
@@ -173,6 +184,67 @@ public class SpringAiIT {
                 annotation(CACHE_WRITE_TOKENS, 64L),
                 annotation(FINISH_REASONS, "tool_use")));
         verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * A tool call is an event of the call tree with the tool's name, once: call(String) delegates to the call with a
+     * ToolContext, which the ToolCallingManager calls.
+     */
+    @Test
+    public void tools() throws Exception {
+        final ToolCallback weather = tool(ToolCallbacks.from(new WeatherTools()), "getWeather");
+        final ToolCallback time = FunctionToolCallback.builder("get_time", (TimeRequest request) -> "12:00 in " + request.zone())
+                .description("The time in a zone")
+                .inputType(TimeRequest.class)
+                .build();
+
+        weather.call("{\"city\":\"Seoul\"}");
+        time.call("{\"zone\":\"Asia/Seoul\"}", new ToolContext(Map.of()));
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(event(SPRING_AI_TOOL, toolCall(MethodToolCallback.class), annotation(TOOL_NAME, "getWeather")));
+        verifier.verifyTrace(event(SPRING_AI_TOOL, toolCall(FunctionToolCallback.class), annotation(TOOL_NAME, "get_time")));
+        verifier.verifyTraceCount(0);
+    }
+
+    @Test
+    public void toolError() throws Exception {
+        final ToolCallback failing = tool(ToolCallbacks.from(new WeatherTools()), "failingTool");
+        final ToolExecutionException error = assertThrows(ToolExecutionException.class, () -> failing.call("{\"city\":\"Seoul\"}"));
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(event(SPRING_AI_TOOL, toolCall(MethodToolCallback.class), error,
+                annotation(TOOL_NAME, "failingTool"),
+                annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue())));
+        verifier.verifyTraceCount(0);
+    }
+
+    public static class WeatherTools {
+        @Tool(description = "The weather in a city")
+        public String getWeather(String city) {
+            return "sunny in " + city;
+        }
+
+        @Tool(description = "A tool that fails")
+        public String failingTool(String city) {
+            throw new IllegalStateException("Tool failed (simulated)");
+        }
+    }
+
+    public record TimeRequest(String zone) {
+    }
+
+    private static ToolCallback tool(ToolCallback[] callbacks, String name) {
+        return Arrays.stream(callbacks)
+                .filter(callback -> name.equals(callback.getToolDefinition().name()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static Method toolCall(Class<?> callbackClass) throws Exception {
+        return callbackClass.getDeclaredMethod("call", String.class, ToolContext.class);
     }
 
     private static OpenAiChatModel openAiModel(String model) {

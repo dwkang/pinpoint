@@ -30,6 +30,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.tool.ToolCallback;
 
 import java.lang.reflect.Field;
 import java.net.URI;
@@ -227,6 +228,22 @@ public final class SpringAiAttributes {
             sb.append(reason.toLowerCase(Locale.ROOT));
         }
         return sb.toString();
+    }
+
+    /**
+     * @return the name of the tool, as the model calls it; null when unknown
+     */
+    public static String toolName(Object toolCallback) {
+        if (!(toolCallback instanceof ToolCallback)) {
+            return null;
+        }
+        try {
+            final String name = ((ToolCallback) toolCallback).getToolDefinition().name();
+            return name == null || name.isEmpty() ? null : name;
+        } catch (Throwable th) {
+            debug("toolName", th);
+            return null;
+        }
     }
 
     private static void recordIfPresent(SpanEventRecorder recorder, AnnotationKey key, String value) {
