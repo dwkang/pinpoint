@@ -38,10 +38,10 @@ $ ./mvnw -pl agent-module/agent-testweb/spring-boot2/openai-java-plugin-testweb 
 | `/chat/stream-azure` | Azure resource URL, `responseValidation=true` | destination `my-resource.openai.azure.com` |
 | `/chat/stream-error-event` | SSE `error` event after 2 chunks | OPENAI_INTERNAL `status=error` with the exception, `chunks=2` |
 
-The agent runs with `-Dprofiler.okhttp.enable=false` (`pinpoint.agent.jvmargument` in the pom). The SDK sends its
-requests through OkHttp, and the okhttp plugin would otherwise add OK_HTTP_CLIENT events under each OPENAI event,
-which show up as extra UNKNOWN nodes in the server map, and send Pinpoint headers to the endpoint. Remove the option to
-see both plugins together.
+The SDK sends its requests through OkHttp. Under each OPENAI event the okhttp plugin records them as
+OK_HTTP_CLIENT_INTERNAL: they stay in the call tree, and the server map draws no extra UNKNOWN node for the endpoint.
+The okhttp plugin still sends Pinpoint headers to the endpoint; add `-Dprofiler.okhttp.enable=false` to
+`pinpoint.agent.jvmargument` in the pom to leave them out, e.g. against the real API.
 
 ## Real endpoints
 
