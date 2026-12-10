@@ -311,7 +311,8 @@ public interface AnnotationKey {
     // A plugin records each LLM call on the span event that completes it: the request event of a synchronous call, or
     // the event recorded when a stream or an asynchronous call ends. That event carries gen_ai.provider.name, recorded
     // once per call, and every other value of the call that is known, so the call can be read from that one event.
-    // Codes 412~427, after the OpenTelemetry keys; the plugin keys follow them (openai.* 428~429, anthropic.* 430~431).
+    // Codes 412~427, after the OpenTelemetry keys; the plugin keys follow them (openai.* 428~429, anthropic.* 430~431,
+    // spring_ai.* 432).
     // 940~969 (sandbox) were the prototype codes of these keys and the plugin keys: do not reuse them, traces recorded
     // with them may still be stored.
     AnnotationKey GEN_AI_PROVIDER_NAME = AnnotationKeyFactory.of(412, "gen_ai.provider.name", VIEW_IN_RECORD_SET);

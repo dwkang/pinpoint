@@ -29,6 +29,7 @@ import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPlugin;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPluginSetupContext;
 import com.navercorp.pinpoint.plugin.spring.ai.interceptor.ChatModelCallInterceptor;
+import com.navercorp.pinpoint.plugin.spring.ai.interceptor.ToolCallbackCallInterceptor;
 
 import java.security.ProtectionDomain;
 
@@ -45,10 +46,14 @@ import static com.navercorp.pinpoint.common.util.VarArgs.va;
  * Only Spring AI classes are transformed: a class takes one transformer, and the SDK classes belong to the openai-java
  * and anthropic-java plugins. Streams are not recorded here: Spring AI does not see a stream that ends in an error or is
  * cancelled.
+ * <p>
+ * The tools that Spring AI runs for the model are events of the call tree ({@code SPRING_AI_TOOL}), between the model
+ * requests, with the tool's name.
  */
 public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplateAware {
     static final String PROMPT = "org.springframework.ai.chat.prompt.Prompt";
     static final String CHAT_RESPONSE = "org.springframework.ai.chat.model.ChatResponse";
+    static final String TOOL_CONTEXT = "org.springframework.ai.chat.model.ToolContext";
 
     private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
     private MatchableTransformTemplate transformTemplate;
@@ -62,6 +67,25 @@ public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplat
         for (SpringAiChatModel model : SpringAiChatModel.values()) {
             transformTemplate.transform(model.className(), ChatModelTransform.class,
                     TransformCallbackParametersBuilder.newBuilder().addString(model.name()).build());
+        }
+        transformTemplate.transform("org.springframework.ai.tool.method.MethodToolCallback", ToolCallbackTransform.class);
+        transformTemplate.transform("org.springframework.ai.tool.function.FunctionToolCallback", ToolCallbackTransform.class);
+    }
+
+    /**
+     * The tool callbacks of methods ({@code @Tool}) and of functions: {@code call(String)} delegates to the call with a
+     * ToolContext, which the ToolCallingManager calls.
+     */
+    public static class ToolCallbackTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            final InstrumentMethod call = target.getDeclaredMethod("call", "java.lang.String", TOOL_CONTEXT);
+            if (call == null) {
+                return null;
+            }
+            call.addInterceptor(ToolCallbackCallInterceptor.class);
+            return target.toBytecode();
         }
     }
 
