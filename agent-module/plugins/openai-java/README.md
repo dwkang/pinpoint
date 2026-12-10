@@ -55,7 +55,7 @@ Completions are recorded from plugin code (a transform, a future callback), not 
 ## Recorded data
 
 Service types. They use the LLM range (3000–3999): the web server map draws them as LLM nodes, with the SLOW histogram
-(5s / 15s / 30s / Slow). 2820/2821 were their prototype codes in the Database range.
+(5s / 15s / 30s / Slow). 2820/2821 were their prototype codes in the Database range; they are now PINOT/PINOT_EXECUTE_QUERY.
 
 | Code | Name | Properties | Used for |
 |---|---|---|---|
