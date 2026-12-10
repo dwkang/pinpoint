@@ -124,6 +124,7 @@
         <module>pinot</module>
         <module>openai-java</module>
         <module>anthropic-java</module>
+        <module>spring-ai</module>
     </modules>
 
     <build>
