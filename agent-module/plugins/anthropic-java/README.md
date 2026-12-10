@@ -183,7 +183,8 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
 * With the SDK's own OpenTelemetry tracing turned on (3.x, `OpenTelemetryOptions` with a tracer provider), the SDK wraps
   the stream in its own class: only the request event is recorded for streams.
 * Before 2.58.0, the destination of a client with an HTTP client other than the SDK's OkHttp one is not recorded.
-* The okhttp plugin still records its own `OK_HTTP_CLIENT` child event. It also propagates Pinpoint headers to the external
-  host, which duplicates the destination in the server map and sends trace headers to a third party.
+* The okhttp plugin records its own child event as `OK_HTTP_CLIENT_INTERNAL`: the call enters the client destination
+  scope, so the server map does not draw the destination twice. The okhttp plugin still propagates Pinpoint headers to
+  the external host, which sends trace headers to a third party.
 * Not covered yet: the beta Messages API (`client.beta().messages()`, `BetaMessage`) and its tool runner, token
   counting, Message Batches, async streaming (`AsyncStreamResponse`), opt-in content capture.

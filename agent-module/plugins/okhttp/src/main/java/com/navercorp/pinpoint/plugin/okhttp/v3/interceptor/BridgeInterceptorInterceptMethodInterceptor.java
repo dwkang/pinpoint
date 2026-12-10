@@ -35,6 +35,7 @@ import com.navercorp.pinpoint.bootstrap.plugin.request.util.CookieRecorder;
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.CookieRecorderFactory;
 import com.navercorp.pinpoint.bootstrap.plugin.response.ResponseHeaderRecorderFactory;
 import com.navercorp.pinpoint.bootstrap.plugin.response.ServerResponseHeaderRecorder;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.util.ArrayUtils;
 import com.navercorp.pinpoint.plugin.okhttp.OkHttpConstants;
@@ -98,7 +99,12 @@ public class BridgeInterceptorInterceptMethodInterceptor implements AroundInterc
         try {
             final TraceId nextId = trace.getTraceId().getNextTraceId();
             recorder.recordNextSpanId(nextId.getSpanId());
-            recorder.recordServiceType(OkHttpConstants.OK_HTTP_CLIENT);
+            if (ScopeUtils.isClientDestinationScope(trace)) {
+                // The caller records the destination, e.g. an LLM SDK. Keep the event out of the server map.
+                recorder.recordServiceType(OkHttpConstants.OK_HTTP_CLIENT_INTERNAL);
+            } else {
+                recorder.recordServiceType(OkHttpConstants.OK_HTTP_CLIENT);
+            }
 
             final InterceptorScopeInvocation invocation = interceptorScope.getCurrentInvocation();
             if (invocation != null) {
