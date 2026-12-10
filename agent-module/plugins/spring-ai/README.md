@@ -54,16 +54,18 @@ profiler.spring.ai.mark.error=true
 ## Known limitations
 
 * Streams are not recorded by this plugin. Spring AI's only signal of a stream's end is the aggregate of a completed
-  stream (`MessageAggregator`), so a stream that fails or is cancelled would not be counted. Streams are left to the SDK
-  plugins, which do not cover the entry points that Spring AI 2.x uses yet: openai-java's async `createStreaming` and
-  anthropic-java's raw-response `createStreaming`.
+  stream (`MessageAggregator`), so a stream that fails or is cancelled would not be counted. The SDK plugins record
+  them: openai-java the async `createStreaming` that `OpenAiChatModel` subscribes to, anthropic-java the raw-response
+  `createStreaming` that `AnthropicChatModel` calls on a `boundedElastic` thread, to which the reactor plugin carries the
+  trace. An Anthropic model built with an async client streams through the async raw-response API, which is not traced.
 * The other providers (Ollama, Mistral, DeepSeek, Google GenAI, Bedrock) are not traced.
 * A model built with an SDK client that has no `clientOptions` field records no destination: its node is `UNKNOWN_LLM`.
 
 ## Verification
 
 `agent-module/plugins-it/spring-ai-it` runs Spring AI 2.0.2 with the okhttp, openai-java and anthropic-java plugins
-against a local mock server (no API key). It needs JDK 17 and the agent built in `agent-module/agent/target`.
+(and the reactor plugin, for the streams) against a local mock server (no API key): synchronous calls and streams.
+It needs JDK 17 and the agent built in `agent-module/agent/target`.
 
 ```bash
 ./mvnw verify -f agent-module/plugins-it -pl spring-ai-it -DskipITs=false
