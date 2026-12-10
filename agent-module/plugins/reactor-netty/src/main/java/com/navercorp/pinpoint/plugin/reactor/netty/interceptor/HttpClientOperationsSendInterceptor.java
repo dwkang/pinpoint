@@ -29,6 +29,7 @@ import com.navercorp.pinpoint.bootstrap.plugin.request.ClientRequestWrapper;
 import com.navercorp.pinpoint.bootstrap.plugin.request.ClientRequestWrapperAdaptor;
 import com.navercorp.pinpoint.bootstrap.plugin.request.DefaultRequestTraceWriter;
 import com.navercorp.pinpoint.bootstrap.plugin.request.RequestTraceWriter;
+import com.navercorp.pinpoint.plugin.reactor.netty.ClientDestinationScopeAccessor;
 import com.navercorp.pinpoint.plugin.reactor.netty.ReactorNettyConstants;
 import com.navercorp.pinpoint.plugin.reactor.netty.ReactorNettyPluginConfig;
 import reactor.netty.http.client.HttpClientRequest;
@@ -87,7 +88,12 @@ public class HttpClientOperationsSendInterceptor extends AsyncContextTraceBlockA
 
     @Override
     public void doInBeforeTrace(SpanEventRecorder recorder, AsyncContext asyncContext, Object target, int apiId, Object[] args) {
-        recorder.recordServiceType(ReactorNettyConstants.REACTOR_NETTY_CLIENT);
+        if (target instanceof ClientDestinationScopeAccessor && ((ClientDestinationScopeAccessor) target)._$PINPOINT$_getClientDestinationScope()) {
+            // The caller records the destination, e.g. an LLM call of Spring AI. Keep the event out of the server map.
+            recorder.recordServiceType(ReactorNettyConstants.REACTOR_NETTY_CLIENT_INTERNAL);
+        } else {
+            recorder.recordServiceType(ReactorNettyConstants.REACTOR_NETTY_CLIENT);
+        }
     }
 
     // AFTER

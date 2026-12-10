@@ -22,6 +22,8 @@ import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventApiIdAwareAroundInterceptorForPlugin;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
+import com.navercorp.pinpoint.plugin.reactor.netty.ClientDestinationScopeAccessor;
 import com.navercorp.pinpoint.plugin.reactor.netty.ReactorNettyConstants;
 
 /**
@@ -47,6 +49,11 @@ public class HttpClientHandlerConstructorInterceptor extends SpanEventApiIdAware
     public void doInAfterTrace(SpanEventRecorder recorder, Object target, int apiId, Object[] args, Object result, Throwable throwable) throws Exception {
         recorder.recordApiId(apiId);
         recorder.recordException(throwable);
+        if (throwable == null && target instanceof ClientDestinationScopeAccessor) {
+            // The request is sent on the event loop: it takes the client destination scope of the caller from here.
+            final Trace trace = currentTrace();
+            ((ClientDestinationScopeAccessor) target)._$PINPOINT$_setClientDestinationScope(trace != null && ScopeUtils.isClientDestinationScope(trace));
+        }
         if (throwable == null && target instanceof AsyncContextAccessor) {
             final AsyncContext asyncContext = recorder.recordNextAsyncContext();
             ((AsyncContextAccessor) target)._$PINPOINT$_setAsyncContext(asyncContext);

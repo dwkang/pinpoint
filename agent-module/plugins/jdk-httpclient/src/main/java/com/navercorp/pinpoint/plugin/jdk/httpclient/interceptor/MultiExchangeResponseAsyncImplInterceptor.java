@@ -38,6 +38,7 @@ import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityExtractor;
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityRecorder;
 import com.navercorp.pinpoint.bootstrap.plugin.request.util.EntityRecorderFactory;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.HttpRequestImplClientHeaderAdaptor;
+import com.navercorp.pinpoint.plugin.jdk.httpclient.ClientDestinationScopeAccessor;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.HttpRequestImplClientRequestAdaptor;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.HttpRequestImplGetter;
 import com.navercorp.pinpoint.plugin.jdk.httpclient.JdkHttpClientConstants;
@@ -126,7 +127,12 @@ public class MultiExchangeResponseAsyncImplInterceptor extends AsyncContextTrace
 
     @Override
     public void doInBeforeTrace(SpanEventRecorder recorder, AsyncContext asyncContext, Object target, Object[] args) {
-        recorder.recordServiceType(JdkHttpClientConstants.JDK_HTTP_CLIENT);
+        if (target instanceof ClientDestinationScopeAccessor && ((ClientDestinationScopeAccessor) target)._$PINPOINT$_getClientDestinationScope()) {
+            // The caller records the destination, e.g. an LLM call of Spring AI. Keep the event out of the server map.
+            recorder.recordServiceType(JdkHttpClientConstants.JDK_HTTP_CLIENT_INTERNAL);
+        } else {
+            recorder.recordServiceType(JdkHttpClientConstants.JDK_HTTP_CLIENT);
+        }
     }
 
     @Override
