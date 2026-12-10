@@ -67,21 +67,20 @@ public final class SpringAiAttributes {
     }
 
     /**
-     * The base URL that the chat model's SDK client sends to: {@code clientOptions.baseUrl()} of the client, into which
-     * the SDK setup of Spring AI resolved the environment variables, Azure and GitHub Models. The client and its options
-     * are read reflectively, as a class takes one transformer and the SDK classes belong to the SDK plugins.
+     * The base URL that the chat model's client sends to. For an SDK client it is {@code clientOptions.baseUrl()}, into
+     * which the SDK setup of Spring AI resolved the environment variables, Azure and GitHub Models; the client and its
+     * options are read reflectively, as a class takes one transformer and the SDK classes belong to the SDK plugins. For
+     * an {@code *Api} class of Spring AI it is the base URL that its constructor took ({@link SpringAiBaseUrlAccessor}).
      *
-     * @param clientField the chat model's field of the SDK client
+     * @param clientField the chat model's field of the client
      * @return null when unknown or without a host
      */
     public static URI baseUri(Object chatModel, String clientField) {
         try {
             final Object client = field(chatModel, clientField);
-            final Object options = client == null ? null : field(client, "clientOptions");
-            if (options == null) {
-                return null;
-            }
-            final Object baseUrl = options.getClass().getMethod("baseUrl").invoke(options);
+            final Object baseUrl = client instanceof SpringAiBaseUrlAccessor
+                    ? ((SpringAiBaseUrlAccessor) client)._$PINPOINT$_getSpringAiBaseUrl()
+                    : sdkBaseUrl(client);
             if (!(baseUrl instanceof String)) {
                 return null;
             }
@@ -91,6 +90,11 @@ public final class SpringAiAttributes {
             debug("baseUrl", th);
             return null;
         }
+    }
+
+    private static Object sdkBaseUrl(Object client) throws ReflectiveOperationException {
+        final Object options = client == null ? null : field(client, "clientOptions");
+        return options == null ? null : options.getClass().getMethod("baseUrl").invoke(options);
     }
 
     // ponytail: the reflective reads cost microseconds per call, next to a model request; cache the Fields per class if a profile shows them
