@@ -36,6 +36,7 @@
         <module>rabbitmq-plugin-testweb</module>
         <module>spring-boot4-opentelemetry-testweb</module>
         <module>spring-boot4-plugin-testweb</module>
+        <module>spring-ai-plugin-testweb</module>
         <module>spring-boot4-webflux-plugin-testweb</module>
         <module>spring-kafka-4-plugin-testweb</module>
     </modules>
