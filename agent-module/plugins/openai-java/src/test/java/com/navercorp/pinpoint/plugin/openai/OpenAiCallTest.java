@@ -49,6 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -298,6 +300,71 @@ public class OpenAiCallTest {
     }
 
     /** The SDK's stream: its elements, then the failure of reading the next one. */
+    /**
+     * The future of an async stream's StreamResponse puts the state on the StreamResponse, which the
+     * StreamResponseKt$map$1 hooks then observe.
+     */
+    @Test
+    public void asyncStreamFutureAttachesTheState() {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final StateCarrier streamResponse = new StateCarrier();
+
+        new AsyncStreamFutureCallback(state).accept(streamResponse, null);
+
+        assertSame(state, OpenAiStreamState.of(streamResponse));
+        assertFalse(state.isCompleted());
+    }
+
+    /**
+     * A request that failed before its stream (an HTTP error status) completes the call as failed, with the exception
+     * that the future wraps.
+     */
+    @Test
+    public void asyncStreamFutureFailureCompletesTheCall() {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+        final IllegalStateException failure = new IllegalStateException("429");
+
+        new AsyncStreamFutureCallback(state).accept(null, new CompletionException(failure));
+
+        assertTrue(state.isCompleted());
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+        state.record(recorder);
+        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_ERROR);
+        verify(recorder).recordException(false, failure);
+    }
+
+    /**
+     * A StreamResponse that cannot carry the state: the call is recorded without the end of its stream.
+     */
+    @Test
+    public void asyncStreamFutureOfAnUnobservedStream() {
+        final OpenAiStreamState state = new OpenAiStreamState(null, System.nanoTime(), true, 1, false,
+                new OpenAiCall("gpt-4o-mini", OPENAI, true));
+
+        new AsyncStreamFutureCallback(state).accept(new Object(), null);
+
+        assertTrue(state.isCompleted());
+        final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
+        state.record(recorder);
+        verify(recorder, never()).recordAttribute(eq(OpenAiConstants.STATUS), anyString());
+    }
+
+    private static final class StateCarrier implements OpenAiStreamStateAccessor {
+        private Object state;
+
+        @Override
+        public void _$PINPOINT$_setOpenAiStreamState(Object state) {
+            this.state = state;
+        }
+
+        @Override
+        public Object _$PINPOINT$_getOpenAiStreamState() {
+            return state;
+        }
+    }
+
     private static final class FakeStreamResponse implements StreamResponse<Object> {
         private final List<Object> elements;
         private final Throwable readFailure;

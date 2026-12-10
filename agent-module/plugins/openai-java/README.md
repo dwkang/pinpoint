@@ -15,6 +15,7 @@ Pinpoint interceptors cannot replace return values, so the SDK's responses are n
 | `chat().completions().create(...)` | `ChatCompletionServiceImpl.create(ChatCompletionCreateParams, RequestOptions)` | The top-level method already returns the parsed `ChatCompletion`, read in `after()`. |
 | `...createStreaming(...)` | `ChatCompletionServiceImpl.createStreaming(...)` + `com.openai.core.http.StreamResponseKt$map$1` | State is stored on the returned `StreamResponse` wrapper (`addField`). When `stream()` is called, the wrapper's Kotlin-captured `$transform` is swapped (`addSetter`, final flag removed) for a transform that observes every `ChatCompletionChunk` the caller receives. |
 | async `create(...)` | `ChatCompletionServiceAsyncImpl.create(...)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. |
+| async `createStreaming(...)` | `ChatCompletionServiceAsyncImpl.createStreaming(...)` + `com.openai.core.http.AsyncStreamResponseKt$toAsync$1` | The returned `AsyncStreamResponse` reads the `StreamResponse` of a future it captures (`$this_toAsync`). Built inside the call, it takes a future that first attaches the stream state to that `StreamResponse` (`addSetter`, final flag removed), so the stream is observed as a stream of the blocking client is. A request that fails before its stream completes the call as failed. |
 
 The destination is taken from the private `clientOptions` field (`addGetter`) → `baseUrl()` host, so
 OpenAI, Azure OpenAI and OpenAI-compatible gateways appear as separate nodes.
@@ -100,6 +101,7 @@ Each call is recorded once, on the span event that completes it, so that it read
 | synchronous `create` | the request event (`OPENAI`), in `after()` |
 | `createStreaming` | the `OPENAI_INTERNAL` event recorded when the stream ends, with the end point, destination and request model of the request event |
 | async `create` | the `OPENAI_INTERNAL` event recorded when the future completes, likewise |
+| async `createStreaming` | the `OPENAI_INTERNAL` event recorded when the stream ends, or when its request fails, likewise |
 | a call that throws, or a stream that is not observed (`profiler.openai.stream.enable=false`) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
 
 A completion event starts when the call ends: the call started `gen_ai.client.operation.duration` before it. A
@@ -144,6 +146,8 @@ agent built in `agent-module/agent/target`.
 | stream, caller stops after 2 chunks | `status=closed`, `chunks=2` |
 | stream with `responseValidation=true`, Azure resource URL | two nested `StreamResponseKt$map$1`, the outer one observed; Azure deployment path used; destination `my-resource.openai.azure.com:8443` |
 | async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id, with the endpoint and request model |
+| async `createStreaming`, `include_usage` | completed on the usage chunk in an async child trace (the SDK's stream handler executor), tokens recorded; the HTTP send under the request event |
+| async `createStreaming`, HTTP 429 | `status=error`, `chunks=0`, the SDK's exception and `error.type` on the completion event |
 | SSE `error` event mid-stream | `status=error` with the SDK's exception and `error.type`, when it is thrown; `chunks=2`; later `close()` is a no-op |
 
 `javap` on openai-java-core 3.0.0, 3.7.1, 4.0.0 and 4.114.0 confirmed that `StreamResponseKt$map$1` has
@@ -166,5 +170,5 @@ calls resolves with the same descriptor.
 * The okhttp plugin records its own child event as `OK_HTTP_CLIENT_INTERNAL`: the call enters the client destination
   scope, so the server map does not draw the destination twice. The okhttp plugin still propagates Pinpoint headers to
   the external host, which sends trace headers to a third party.
-* Not covered yet: Responses API, Embeddings, async streaming (`AsyncStreamResponse`), opt-in content capture.
+* Not covered yet: Responses API, Embeddings, opt-in content capture.
 * `stream_options.include_usage` is not injected into requests. Without it, streamed token usage is unknown.

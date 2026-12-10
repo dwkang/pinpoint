@@ -39,6 +39,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.annotation;
@@ -46,6 +48,7 @@ import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.anyAnnot
 import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.async;
 import static com.navercorp.pinpoint.bootstrap.plugin.test.Expectations.event;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -401,6 +404,78 @@ public abstract class OpenAiJavaITBase {
                         annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_STREAM_ERROR),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
                 event(OPENAI_INTERNAL, STREAM_API, error, null, server.hostAndPort(), server.host(), streamCompletion("error", error, 2, MockOpenAiServer.MODEL_STREAM_ERROR,
+                        // added by the agent's exception trace (profiler.exceptiontrace.enable=true in the default profile)
+                        annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue()))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * Async streaming: the AsyncStreamResponse reads the StreamResponse on the SDK's stream handler executor, which
+     * completes the call under the request event's AsyncContext; the HTTP send runs under it too.
+     */
+    @Test
+    public void createStreamingAsync() throws Exception {
+        final OpenAIClient client = newClient();
+        final List<ChatCompletionChunk> chunks = new CopyOnWriteArrayList<>();
+
+        client.async().chat().completions().createStreaming(streamParams(MODEL, true))
+                .subscribe(chunks::add)
+                .onCompleteFuture()
+                .get(10, TimeUnit.SECONDS);
+        assertEquals(MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, chunks.size());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        // the request event, the HTTP send and the completion of the stream
+        verifier.awaitTraceCount(5, 20, 5000);
+        verifier.printCache();
+        verifier.verifyTrace(async(
+                event(OPENAI, serviceMethod(SERVICE_ASYNC_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
+                        annotation(FINISH_REASONS, "stop"),
+                        annotation(INPUT_TOKENS, 210L),
+                        annotation(OUTPUT_TOKENS, 37L)))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * An async stream whose request fails (HTTP 429): the future of its StreamResponse fails, which completes the call
+     * as failed.
+     */
+    @Test
+    public void createStreamingAsyncError() throws Exception {
+        final OpenAIClient client = newClient();
+        final ExecutionException failure = assertThrows(ExecutionException.class, () -> client.async().chat().completions()
+                .createStreaming(streamParams(MockOpenAiServer.MODEL_RATE_LIMITED, true))
+                .subscribe(chunk -> {
+                })
+                .onCompleteFuture()
+                .get(10, TimeUnit.SECONDS));
+        final RateLimitException error = assertInstanceOf(RateLimitException.class, failure.getCause());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.awaitTraceCount(5, 20, 5000);
+        verifier.printCache();
+        verifier.verifyTrace(async(
+                event(OPENAI, serviceMethod(SERVICE_ASYNC_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RATE_LIMITED),
+                        annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, STREAM_API, error, null, server.hostAndPort(), server.host(),
+                        annotation(PROVIDER_NAME, PROVIDER),
+                        annotation(OPERATION_NAME, OPERATION),
+                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RATE_LIMITED),
+                        annotation(REQUEST_STREAM, true),
+                        annotation(STATUS, "error"),
+                        annotation(ERROR_TYPE, error.getClass().getName()),
+                        annotation(CHUNKS, 0),
+                        annotation(OPERATION_DURATION, anyAnnotationValue()),
                         // added by the agent's exception trace (profiler.exceptiontrace.enable=true in the default profile)
                         annotation(EXCEPTION_CHAIN_ID, anyAnnotationValue()))));
         verifier.verifyTraceCount(0);

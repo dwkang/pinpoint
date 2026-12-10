@@ -22,10 +22,12 @@ import com.navercorp.pinpoint.bootstrap.interceptor.AroundInterceptor;
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScope;
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScopeInvocation;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
+import com.navercorp.pinpoint.plugin.openai.OpenAiStreamState;
 
 /**
- * The constructors of RequestOptions, only inside an async create ({@link OpenAiConstants#ASYNC_CALL_SCOPE}): each
- * RequestOptions that the call builds takes the call's AsyncContext. The SDK hands the last of them, with the
+ * The constructors of RequestOptions, only inside an async create or createStreaming
+ * ({@link OpenAiConstants#ASYNC_CALL_SCOPE}): each RequestOptions that the call builds takes the call's AsyncContext,
+ * or the AsyncContext of its stream state. The SDK hands the last of them, with the
  * request, to its HTTP client for every attempt of the call, retries included
  * ({@link HttpClientExecuteAsyncInterceptor}). The shared {@code RequestOptions.none()} is built outside any call and
  * never carries a context.
@@ -53,6 +55,8 @@ public class RequestOptionsConstructorInterceptor implements AroundInterceptor {
         final Object attachment = invocation.getAttachment();
         if (attachment instanceof AsyncContext) {
             ((AsyncContextAccessor) target)._$PINPOINT$_setAsyncContext((AsyncContext) attachment);
+        } else if (attachment instanceof OpenAiStreamState) {
+            ((AsyncContextAccessor) target)._$PINPOINT$_setAsyncContext(((OpenAiStreamState) attachment).asyncContext());
         }
     }
 }
