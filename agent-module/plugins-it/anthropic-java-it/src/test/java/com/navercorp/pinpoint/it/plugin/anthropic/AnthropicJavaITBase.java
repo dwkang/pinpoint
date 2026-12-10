@@ -90,6 +90,8 @@ public abstract class AnthropicJavaITBase {
     private static final String SERVICE_ASYNC_IMPL = "com.anthropic.services.async.MessageServiceAsyncImpl";
     private static final String CREATE_PARAMS = "com.anthropic.models.messages.MessageCreateParams";
     private static final String REQUEST_OPTIONS = "com.anthropic.core.RequestOptions";
+    private static final String HTTP_REQUEST = "com.anthropic.core.http.HttpRequest";
+    private static final String OKHTTP_HTTP_CLIENT = "com.anthropic.client.okhttp.OkHttpClient";
     private static final String STREAM_RESPONSE_MAP = "com.anthropic.core.http.StreamResponseKt$map$1";
     private static final String STREAM_STATE_ACCESSOR = "com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamStateAccessor";
 
@@ -305,7 +307,8 @@ public abstract class AnthropicJavaITBase {
     }
 
     /**
-     * The future completes on an OkHttp dispatcher thread: the result is recorded in an async child trace.
+     * The SDK sends the request from a thread of its own, and the future completes on an OkHttp dispatcher thread:
+     * the send and the result are recorded in async child traces of the request event.
      */
     @Test
     public void createAsync() throws Exception {
@@ -315,12 +318,15 @@ public abstract class AnthropicJavaITBase {
         assertEquals(MockAnthropicServer.MESSAGE_ID, message.id());
 
         final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
-        verifier.awaitTrace(event(ASYNC, ASYNC_INVOCATION), 20, 5000);
+        // the request event, the HTTP send and the result
+        verifier.awaitTraceCount(5, 20, 5000);
         verifier.printCache();
         verifier.verifyTrace(async(
                 event(ANTHROPIC, serviceMethod(SERVICE_ASYNC_IMPL, "create"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=false, max_tokens=" + MAX_TOKENS)),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(ANTHROPIC_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
                 event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
                         // the call, with the request model of the request event
@@ -330,6 +336,51 @@ public abstract class AnthropicJavaITBase {
                         annotation(STATUS, "completed"),
                         annotation(OPERATION_DURATION, anyAnnotationValue()),
                         annotation(RESPONSE_MODEL, MODEL + MockAnthropicServer.RESPONSE_MODEL_SUFFIX),
+                        annotation(RESPONSE_ID, MockAnthropicServer.MESSAGE_ID),
+                        annotation(FINISH_REASONS, "tool_use"),
+                        annotation(TOOL_USE, 2),
+                        annotation(INPUT_TOKENS, 513L),
+                        annotation(OUTPUT_TOKENS, 45L),
+                        annotation(CACHE_READ_TOKENS, 128L),
+                        annotation(CACHE_WRITE_TOKENS, 64L))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * Every attempt of the call is sent under it: the retry, which the SDK sends from a timer thread, takes the same
+     * RequestOptions as the first attempt.
+     */
+    @Test
+    public void createAsyncRetry() throws Exception {
+        final AnthropicClient client = track(AnthropicOkHttpClient.builder()
+                .baseUrl(server.baseUrl())
+                .apiKey("it-test-key")
+                .maxRetries(1)
+                .build());
+
+        final Message message = client.async().messages().create(params(MockAnthropicServer.MODEL_RETRY_ONCE)).get(10, TimeUnit.SECONDS);
+        assertEquals(MockAnthropicServer.MESSAGE_ID, message.id());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        // the request event, two HTTP sends and the result
+        verifier.awaitTraceCount(7, 20, 5000);
+        verifier.printCache();
+        verifier.verifyTrace(async(
+                event(ANTHROPIC, serviceMethod(SERVICE_ASYNC_IMPL, "create"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_RETRY_ONCE),
+                        annotation(REQUEST_PARAMS, "stream=false, max_tokens=" + MAX_TOKENS)),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(ANTHROPIC_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(ANTHROPIC_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
+                        annotation(PROVIDER_NAME, PROVIDER),
+                        annotation(OPERATION_NAME, OPERATION),
+                        annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_RETRY_ONCE),
+                        annotation(STATUS, "completed"),
+                        annotation(OPERATION_DURATION, anyAnnotationValue()),
+                        annotation(RESPONSE_MODEL, MockAnthropicServer.MODEL_RETRY_ONCE + MockAnthropicServer.RESPONSE_MODEL_SUFFIX),
                         annotation(RESPONSE_ID, MockAnthropicServer.MESSAGE_ID),
                         annotation(FINISH_REASONS, "tool_use"),
                         annotation(TOOL_USE, 2),
@@ -470,6 +521,10 @@ public abstract class AnthropicJavaITBase {
 
     private static Method serviceMethod(String className, String methodName) throws Exception {
         return Class.forName(className).getDeclaredMethod(methodName, Class.forName(CREATE_PARAMS), Class.forName(REQUEST_OPTIONS));
+    }
+
+    private static Method httpClientExecuteAsync() throws Exception {
+        return Class.forName(OKHTTP_HTTP_CLIENT).getDeclaredMethod("executeAsync", Class.forName(HTTP_REQUEST), Class.forName(REQUEST_OPTIONS));
     }
 
     private static String lastOf(List<String> values) {

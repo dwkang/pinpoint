@@ -27,8 +27,17 @@ public final class OpenAiConstants {
 
     /** The request itself: terminal node in the server map, keyed by the base URL host. */
     public static final ServiceType OPENAI = ServiceTypeProvider.getByName("OPENAI");
-    /** Completion events recorded later through an AsyncContext (stream end, async future). */
+    /**
+     * Events recorded later through an AsyncContext (stream end, async future), and the HTTP send of an async call
+     * on the SDK's own thread.
+     */
     public static final ServiceType OPENAI_INTERNAL = ServiceTypeProvider.getByName("OPENAI_INTERNAL");
+
+    /**
+     * The scope of an async create: the RequestOptions it builds carry the call's AsyncContext to the SDK's HTTP
+     * send, which runs on another thread.
+     */
+    public static final String ASYNC_CALL_SCOPE = "OPENAI_ASYNC_CALL_SCOPE";
 
     // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*, shared with the other
     // LLM SDK plugins and defined in commons AnnotationKey), and use an openai.* namespace for provider- or

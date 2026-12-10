@@ -34,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -54,6 +55,8 @@ import java.util.regex.Pattern;
 public class MockOpenAiServer implements HttpHandler, AutoCloseable {
     static final String MODEL_RATE_LIMITED = "fail-model";
     static final String MODEL_STREAM_ERROR = "stream-error-model";
+    /** The first request for this model fails with a retryable 500, the next ones succeed. */
+    static final String MODEL_RETRY_ONCE = "retry-once-model";
     /** Appended to the requested model to form the response model, like the API's dated snapshots. */
     static final String RESPONSE_MODEL_SUFFIX = "-2024-07-18";
 
@@ -77,6 +80,7 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
     private final ExecutorService executor;
     private final List<String> requestUris = new CopyOnWriteArrayList<>();
     private final List<String> requestHosts = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean retryOnceFailed = new AtomicBoolean();
 
     private MockOpenAiServer(HttpServer server, ExecutorService executor) {
         this.server = server;
@@ -146,6 +150,13 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
                 exchange.getResponseHeaders().set("x-should-retry", "false");
                 sendJson(exchange, 429, "{\"error\":{\"message\":\"Rate limit reached for " + model + " (simulated)\","
                         + "\"type\":\"requests\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}");
+                return;
+            }
+            if (MODEL_RETRY_ONCE.equals(model) && retryOnceFailed.compareAndSet(false, true)) {
+                exchange.getResponseHeaders().set("x-should-retry", "true");
+                exchange.getResponseHeaders().set("retry-after-ms", "10");
+                sendJson(exchange, 500, "{\"error\":{\"message\":\"Internal error for " + model + " (simulated)\","
+                        + "\"type\":\"server_error\",\"param\":null,\"code\":null}}");
                 return;
             }
             if (STREAM.matcher(body).find()) {

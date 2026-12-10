@@ -89,6 +89,8 @@ public abstract class OpenAiJavaITBase {
     private static final String SERVICE_ASYNC_IMPL = "com.openai.services.async.chat.ChatCompletionServiceAsyncImpl";
     private static final String CREATE_PARAMS = "com.openai.models.chat.completions.ChatCompletionCreateParams";
     private static final String REQUEST_OPTIONS = "com.openai.core.RequestOptions";
+    private static final String HTTP_REQUEST = "com.openai.core.http.HttpRequest";
+    private static final String OKHTTP_HTTP_CLIENT = "com.openai.client.okhttp.OkHttpClient";
     private static final String STREAM_RESPONSE_MAP = "com.openai.core.http.StreamResponseKt$map$1";
     private static final String STREAM_STATE_ACCESSOR = "com.navercorp.pinpoint.plugin.openai.OpenAiStreamStateAccessor";
 
@@ -289,7 +291,8 @@ public abstract class OpenAiJavaITBase {
     }
 
     /**
-     * The future completes on an OkHttp dispatcher thread: the result is recorded in an async child trace.
+     * The SDK sends the request from a thread of its own, and the future completes on an OkHttp dispatcher thread:
+     * the send and the result are recorded in async child traces of the request event.
      */
     @Test
     public void createAsync() throws Exception {
@@ -303,12 +306,15 @@ public abstract class OpenAiJavaITBase {
         assertEquals(MockOpenAiServer.COMPLETION_ID, completion.id());
 
         final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
-        verifier.awaitTrace(event(ASYNC, ASYNC_INVOCATION), 20, 5000);
+        // the request event, the HTTP send and the result
+        verifier.awaitTraceCount(5, 20, 5000);
         verifier.printCache();
         verifier.verifyTrace(async(
                 event(OPENAI, serviceMethod(SERVICE_ASYNC_IMPL, "create"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=false")),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
                 event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
                         // the call, with the request model of the request event
@@ -318,6 +324,54 @@ public abstract class OpenAiJavaITBase {
                         annotation(STATUS, "completed"),
                         annotation(OPERATION_DURATION, anyAnnotationValue()),
                         annotation(RESPONSE_MODEL, MODEL + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
+                        annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
+                        annotation(FINISH_REASONS, "tool_calls"),
+                        annotation(TOOL_CALLS, 2),
+                        annotation(INPUT_TOKENS, 321L),
+                        annotation(OUTPUT_TOKENS, 45L),
+                        annotation(CACHE_READ_TOKENS, 128L))));
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * Every attempt of the call is sent under it: the retry, which the SDK sends from a timer thread, takes the same
+     * RequestOptions as the first attempt.
+     */
+    @Test
+    public void createAsyncRetry() throws Exception {
+        final OpenAIClient client = track(OpenAIOkHttpClient.builder()
+                .baseUrl(server.baseUrl())
+                .apiKey("it-test-key")
+                .maxRetries(1)
+                .build());
+        final ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MockOpenAiServer.MODEL_RETRY_ONCE)
+                .addUserMessage("Hello")
+                .build();
+
+        final ChatCompletion completion = client.async().chat().completions().create(params).get(10, TimeUnit.SECONDS);
+        assertEquals(MockOpenAiServer.COMPLETION_ID, completion.id());
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        // the request event, two HTTP sends and the result
+        verifier.awaitTraceCount(7, 20, 5000);
+        verifier.printCache();
+        verifier.verifyTrace(async(
+                event(OPENAI, serviceMethod(SERVICE_ASYNC_IMPL, "create"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RETRY_ONCE),
+                        annotation(REQUEST_PARAMS, "stream=false")),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, httpClientExecuteAsync()),
+                event(ASYNC, ASYNC_INVOCATION),
+                event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
+                        annotation(PROVIDER_NAME, PROVIDER),
+                        annotation(OPERATION_NAME, OPERATION),
+                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RETRY_ONCE),
+                        annotation(STATUS, "completed"),
+                        annotation(OPERATION_DURATION, anyAnnotationValue()),
+                        annotation(RESPONSE_MODEL, MockOpenAiServer.MODEL_RETRY_ONCE + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
                         annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
                         annotation(FINISH_REASONS, "tool_calls"),
                         annotation(TOOL_CALLS, 2),
@@ -439,6 +493,10 @@ public abstract class OpenAiJavaITBase {
 
     private static Method serviceMethod(String className, String methodName) throws Exception {
         return Class.forName(className).getDeclaredMethod(methodName, Class.forName(CREATE_PARAMS), Class.forName(REQUEST_OPTIONS));
+    }
+
+    private static Method httpClientExecuteAsync() throws Exception {
+        return Class.forName(OKHTTP_HTTP_CLIENT).getDeclaredMethod("executeAsync", Class.forName(HTTP_REQUEST), Class.forName(REQUEST_OPTIONS));
     }
 
     private static String lastOf(List<String> values) {
