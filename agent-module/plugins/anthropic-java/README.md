@@ -16,6 +16,7 @@ Pinpoint interceptors cannot replace return values, so the SDK's responses are n
 | `messages().create(...)` | `MessageServiceImpl.create(MessageCreateParams, RequestOptions)` | The top-level method already returns the parsed `Message`, read in `after()`. |
 | `...createStreaming(...)` | `MessageServiceImpl.createStreaming(...)` + `com.anthropic.core.http.StreamResponseKt$map$1` | State is stored on the returned `StreamResponse` wrapper (`addField`). When `stream()` is called, the wrapper's Kotlin-captured `$transform` is swapped (`addSetter`, final flag removed) for a transform that observes every `RawMessageStreamEvent` the caller receives. |
 | async `create(...)` | `MessageServiceAsyncImpl.create(...)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. |
+| `withRawResponse().createStreaming(...)` | `MessageServiceImpl$WithRawResponseImpl.createStreaming(...)` | The raw-response API returns the response before parsing it: the plugin parses it when the call returns, as `createStreaming` does right after the raw call (the parsed `StreamResponse` is memoized and not read yet), and stores the state on it. `createStreaming` calls the raw one, so both share an interceptor scope and only the outermost records the call. |
 
 The destination is the host of the client's base URL, so the Anthropic API, Amazon Bedrock and Google Vertex AI
 backends and LLM gateways appear as separate nodes. It is read from the private `clientOptions` field (`addGetter`):
@@ -113,6 +114,7 @@ Each call is recorded once, on the span event that completes it, so that it read
 |---|---|
 | synchronous `create` | the request event (`ANTHROPIC`), in `after()` |
 | `createStreaming` | the `ANTHROPIC_INTERNAL` event recorded when the stream ends, with the end point, destination and request model of the request event |
+| raw-response `createStreaming` | likewise |
 | async `create` | the `ANTHROPIC_INTERNAL` event recorded when the future completes, likewise |
 | a call that throws, or a stream that is not observed (`profiler.anthropic.stream.enable=false`, or wrapped by the SDK's own OpenTelemetry tracing) | the request event: no usage, and no `gen_ai.status` when the end is not observed |
 
@@ -159,6 +161,7 @@ and latest 3.x (no sampling parameters). They need the agent built in `agent-mod
 | stream, caller stops after 2 events | `status=closed`, `events=2`, input tokens of `message_start`, no output tokens, no TTFT |
 | stream with `responseValidation=true`, gateway base URL | two nested `StreamResponseKt$map$1`, the outer one observed; destination `llm-gateway.example.com:8443` |
 | async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id |
+| raw-response `createStreaming`, parsed and read to its end | completed on `message_stop`, as `createStreaming`; one request event |
 | SSE `error` event mid-stream | `status=error` with the `SseException` and `error.type`, when it is thrown; `events=2`; later `close()` is a no-op |
 
 `javap` on anthropic-java-core 2.0.0 – 3.15.0 confirmed that `StreamResponseKt$map$1` has
@@ -171,7 +174,7 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
 
 ## Known limitations
 
-* Calling the **raw-response API** (`withRawResponse().create(...)`) directly is not traced.
+* Calling the **raw-response API** directly is traced for `createStreaming` only, not for `create`.
 * Completion events are recorded at the moment of completion. The stream/async duration is in
   `gen_ai.client.operation.duration`, not in the event's own elapsed time.
 * A stream that the caller abandons before its end without closing the `StreamResponse` is not recorded at all, and
@@ -187,4 +190,5 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
   scope, so the server map does not draw the destination twice. The okhttp plugin still propagates Pinpoint headers to
   the external host, which sends trace headers to a third party.
 * Not covered yet: the beta Messages API (`client.beta().messages()`, `BetaMessage`) and its tool runner, token
-  counting, Message Batches, async streaming (`AsyncStreamResponse`), opt-in content capture.
+  counting, Message Batches, async streaming (`AsyncStreamResponse`) and the async raw-response `createStreaming`,
+  opt-in content capture.

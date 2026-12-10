@@ -39,6 +39,12 @@ public final class AnthropicConstants {
      */
     public static final String ASYNC_CALL_SCOPE = "ANTHROPIC_ASYNC_CALL_SCOPE";
 
+    /**
+     * The scope of a streaming create: createStreaming calls the createStreaming of the raw-response API, and the
+     * outermost of the two records the call.
+     */
+    public static final String STREAM_CALL_SCOPE = "ANTHROPIC_STREAM_CALL_SCOPE";
+
     // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*, shared with the other
     // LLM SDK plugins and defined in commons AnnotationKey), and use an anthropic.* namespace for provider- or
     // Pinpoint-specific values (this plugin's type-provider.yml).

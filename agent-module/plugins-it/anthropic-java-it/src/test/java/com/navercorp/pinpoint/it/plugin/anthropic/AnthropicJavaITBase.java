@@ -18,6 +18,7 @@ package com.navercorp.pinpoint.it.plugin.anthropic;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.core.http.HttpResponseFor;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicException;
 import com.anthropic.errors.RateLimitException;
@@ -87,6 +88,7 @@ public abstract class AnthropicJavaITBase {
     private static final String OPERATION = "chat";
 
     private static final String SERVICE_IMPL = "com.anthropic.services.blocking.MessageServiceImpl";
+    private static final String SERVICE_RAW_IMPL = SERVICE_IMPL + "$WithRawResponseImpl";
     private static final String SERVICE_ASYNC_IMPL = "com.anthropic.services.async.MessageServiceAsyncImpl";
     private static final String CREATE_PARAMS = "com.anthropic.models.messages.MessageCreateParams";
     private static final String REQUEST_OPTIONS = "com.anthropic.core.RequestOptions";
@@ -212,6 +214,32 @@ public abstract class AnthropicJavaITBase {
 
         // closing after completion records nothing more
         stream.close();
+        verifier.verifyTraceCount(0);
+    }
+
+    /**
+     * The createStreaming of the raw-response API, which Spring AI 2.x calls: the response is parsed when the call
+     * returns, so the stream that the caller parses later carries the state. The call is recorded once.
+     */
+    @Test
+    public void createStreamingWithRawResponse() throws Exception {
+        final AnthropicClient client = newClient();
+        final HttpResponseFor<StreamResponse<RawMessageStreamEvent>> response = client.messages().withRawResponse().createStreaming(params(MODEL));
+        try (StreamResponse<RawMessageStreamEvent> stream = response.parse()) {
+            assertEquals(MockAnthropicServer.STREAM_EVENTS, stream.stream().count());
+        }
+
+        final PluginTestVerifier verifier = PluginTestVerifierHolder.getInstance();
+        verifier.printCache();
+        verifier.verifyTrace(
+                event(ANTHROPIC, serviceMethod(SERVICE_RAW_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
+                        annotation(REQUEST_MODEL, MODEL),
+                        annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, MODEL,
+                        annotation(FINISH_REASONS, "end_turn"),
+                        annotation(INPUT_TOKENS, 310L),
+                        annotation(OUTPUT_TOKENS, 37L),
+                        annotation(CACHE_READ_TOKENS, 100L))));
         verifier.verifyTraceCount(0);
     }
 

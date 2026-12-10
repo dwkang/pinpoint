@@ -16,6 +16,7 @@
 
 package com.navercorp.pinpoint.plugin.anthropic.interceptor;
 
+import com.anthropic.core.http.HttpResponseFor;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.MethodDescriptor;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
@@ -31,7 +32,9 @@ import com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamState;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamStateAccessor;
 
 /**
- * MessageServiceImpl.createStreaming(MessageCreateParams, RequestOptions): StreamResponse
+ * MessageServiceImpl.createStreaming(MessageCreateParams, RequestOptions): StreamResponse, and the createStreaming of
+ * its raw-response API, which returns {@code HttpResponseFor<StreamResponse>} (only the outermost of the two, by
+ * {@link AnthropicConstants#STREAM_CALL_SCOPE}).
  * <p>
  * This span event covers sending the request and receiving the response headers. The rest of the
  * stream is recorded later as an ANTHROPIC_INTERNAL event under the AsyncContext created here.
@@ -74,8 +77,9 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
             recorder.recordException(markError, throwable);
             return;
         }
+        final Object stream = streamEnable ? streamResponse(result) : null;
         // Not an accessor when the SDK's own OpenTelemetry tracing wraps the stream (3.x): the request event only.
-        if (!streamEnable || !(result instanceof AnthropicStreamStateAccessor)) {
+        if (!(stream instanceof AnthropicStreamStateAccessor)) {
             // The stream is not observed: the call is recorded here, without its usage.
             AnthropicRecording.recordCall(recorder, true, null, null);
             return;
@@ -84,6 +88,24 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
         final AnthropicStreamState state = new AnthropicStreamState(asyncContext, startNanos, markError,
                 AnthropicRecording.newCall(target, args, true));
-        ((AnthropicStreamStateAccessor) result)._$PINPOINT$_setAnthropicStreamState(state);
+        ((AnthropicStreamStateAccessor) stream)._$PINPOINT$_setAnthropicStreamState(state);
+    }
+
+    /**
+     * The StreamResponse of the call: the result of createStreaming, or the parsed response of the raw-response API.
+     * Parsing does what createStreaming does right after the raw call: the response memoizes the StreamResponse, and
+     * the stream is not read until the caller reads it.
+     *
+     * @return null when the response cannot be parsed; the caller's own parse() then throws
+     */
+    private static Object streamResponse(Object result) {
+        if (!(result instanceof HttpResponseFor)) {
+            return result;
+        }
+        try {
+            return ((HttpResponseFor<?>) result).parse();
+        } catch (Throwable th) {
+            return null;
+        }
     }
 }
