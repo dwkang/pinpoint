@@ -131,6 +131,8 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
                     return;
                 }
                 send(exchange, 200, message(model));
+            } else if (path.endsWith("/api/chat")) {
+                send(exchange, 200, ollamaChat(model));
             } else {
                 send(exchange, 404, "{\"error\":{\"message\":\"Unknown path " + path + "\"}}");
             }
@@ -157,6 +159,13 @@ public class MockLlmServer implements HttpHandler, AutoCloseable {
                 + "],\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":321,"
                 + "\"cache_creation_input_tokens\":64,\"cache_read_input_tokens\":128,\"output_tokens\":45,"
                 + "\"service_tier\":\"standard\"}}";
+    }
+
+    private static String ollamaChat(String model) {
+        return "{\"model\":\"" + model + "\",\"created_at\":\"2026-12-10T00:00:00Z\","
+                + "\"message\":{\"role\":\"assistant\",\"content\":\"Hello\"},\"done_reason\":\"stop\",\"done\":true,"
+                + "\"total_duration\":1000,\"load_duration\":10,\"prompt_eval_count\":21,\"prompt_eval_duration\":100,"
+                + "\"eval_count\":7,\"eval_duration\":100}";
     }
 
     private static List<String> completionStream(String model, boolean includeUsage) {
