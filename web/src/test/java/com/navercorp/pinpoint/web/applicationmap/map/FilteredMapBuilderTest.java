@@ -21,6 +21,7 @@ import com.navercorp.pinpoint.applicationmap.rawdata.LinkDataDuplexMap;
 import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.ApplicationFactory;
 import com.navercorp.pinpoint.common.server.bo.ExceptionInfo;
+import com.navercorp.pinpoint.common.server.bo.LocalAsyncIdBo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
@@ -291,6 +292,8 @@ public class FilteredMapBuilderTest {
         mockFactory.addServiceTypeMock(TestTraceUtils.CACHE_TYPE_CODE, TestTraceUtils.CACHE_TYPE_NAME,
                 ServiceTypeProperty.TERMINAL, ServiceTypeProperty.INCLUDE_DESTINATION_ID, ServiceTypeProperty.RECORD_STATISTICS);
         mockFactory.addServiceTypeMock(TestTraceUtils.RPC_TYPE_CODE, TestTraceUtils.RPC_TYPE_NAME, ServiceTypeProperty.RECORD_STATISTICS);
+        mockFactory.addServiceTypeMock(ServiceType.ASYNC);
+        mockFactory.addServiceTypeMock(ServiceType.INTERNAL_METHOD);
         mockFactory.addServiceTypeMock(OPENAI);
         mockFactory.addServiceTypeMock(OPENAI_INTERNAL);
         return mockFactory.createMockServiceTypeRegistryService();
@@ -348,7 +351,7 @@ public class FilteredMapBuilderTest {
 
     private static LinkData llmLinkData(FilteredMap filteredMap, String toApplicationName) {
         LinkKey linkKey = LinkKey.of("APP_A", ServiceType.TEST_STAND_ALONE, toApplicationName, OPENAI);
-        return filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkData(linkKey);
+        return filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkData(linkKey);
     }
 
     private static Histogram histogram(LinkData linkData) {
@@ -383,7 +386,7 @@ public class FilteredMapBuilderTest {
         assertThat(histogram.getNormalCount()).isEqualTo(1);
         assertThat(histogram.getTotalErrorCount()).isZero();
         // no node of the completion event's own type
-        assertThat(filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkDataList())
+        assertThat(filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkDataList())
                 .extracting(linkData -> linkData.getToApplication().getServiceType())
                 .doesNotContain(OPENAI_INTERNAL);
     }
@@ -446,11 +449,11 @@ public class FilteredMapBuilderTest {
 
     private static LinkData sourceLinkData(FilteredMap filteredMap, String toApplicationName, ServiceType toServiceType) {
         LinkKey linkKey = LinkKey.of("APP_A", ServiceType.TEST_STAND_ALONE, toApplicationName, toServiceType);
-        return filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkData(linkKey);
+        return filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkData(linkKey);
     }
 
     private static List<ServiceType> sourceLinkTypes(FilteredMap filteredMap) {
-        return filteredMap.getLinkDataDuplexMap().getSourceLinkDataMap().getLinkDataList().stream()
+        return filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkDataList().stream()
                 .map(linkData -> linkData.getToApplication().getServiceType())
                 .toList();
     }
@@ -516,6 +519,57 @@ public class FilteredMapBuilderTest {
         assertThat(sourceLinkData(filteredMap, LLM_DESTINATION, ServiceType.UNKNOWN).getTotalCount()).isEqualTo(2);
     }
 
+    private static SpanEventBo newEvent(ServiceType type, int startElapsed, int endElapsed, int depth) {
+        SpanEventBo event = new SpanEventBo();
+        event.setServiceType(type.getCode());
+        event.setStartElapsed(startElapsed);
+        event.setEndElapsed(endElapsed);
+        return atDepth(event, depth);
+    }
+
+    private static SpanEventBo withNextAsyncId(SpanEventBo event, int nextAsyncId) {
+        event.setNextAsyncId(nextAsyncId);
+        return event;
+    }
+
+    private static SpanChunkBo newAsyncSpanChunk(long keyTime, int asyncId, int sequence, SpanEventBo... events) {
+        SpanChunkBo spanChunk = newLlmSpanChunk(keyTime, events);
+        spanChunk.setLocalAsyncId(new LocalAsyncIdBo(asyncId, sequence));
+        return spanChunk;
+    }
+
+    @Test
+    public void httpRequestOfAnAsynchronousLlmCall_isLeftOut() {
+        SpanBo span = newLlmSpan();
+        // the request event, whose context the SDK's HTTP send and the completion continue
+        span.addSpanEvent(withNextAsyncId(atDepth(newLlmEvent(OPENAI, 10, 5), 1), 10));
+        // an asynchronous call of the application itself, to the host of the LLM endpoint
+        span.addSpanEvent(withNextAsyncId(newEvent(ServiceType.INTERNAL_METHOD, 20, 5, 1), 20));
+        // the HTTP client's dispatch, made in the chunk of the SDK's HTTP send: listed before that chunk
+        span.addSpanChunkBo(newAsyncSpanChunk(LLM_SPAN_START + 40, 11, 1,
+                newEvent(ServiceType.ASYNC, 0, 100, 1),
+                newEvent(ServiceType.INTERNAL_METHOD, 0, 100, 2),
+                newHttpEvent(LLM_DESTINATION, 0, 100, 3, 1001L)));
+        // the SDK's HTTP send on its own thread
+        span.addSpanChunkBo(newAsyncSpanChunk(LLM_SPAN_START + 30, 10, 1,
+                newEvent(ServiceType.ASYNC, 0, 1, 1),
+                newEvent(OPENAI_INTERNAL, 0, 1, 2),
+                withNextAsyncId(newEvent(ServiceType.INTERNAL_METHOD, 0, 1, 3), 11)));
+        // the completion
+        span.addSpanChunkBo(newAsyncSpanChunk(LLM_SPAN_START + 150, 10, 2,
+                newEvent(ServiceType.ASYNC, 0, 1, 1),
+                atDepth(newLlmEvent(OPENAI_INTERNAL, 0, 1, provider(), status("completed"), duration(0.14)), 2)));
+        span.addSpanChunkBo(newAsyncSpanChunk(LLM_SPAN_START + 60, 20, 1,
+                newEvent(ServiceType.ASYNC, 0, 30, 1),
+                newHttpEvent(LLM_DESTINATION, 0, 30, 2, 1002L)));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
+
+        assertThat(histogram(llmLinkData(filteredMap, LLM_DESTINATION)).getTotalCount()).isEqualTo(1);
+        // only the application's own request
+        assertThat(sourceLinkData(filteredMap, LLM_DESTINATION, ServiceType.UNKNOWN).getTotalCount()).isEqualTo(1);
+    }
+
     /**
      * ROOT_APP -> APP_A, CacheName and an RPC without an acceptor, all called asynchronously: span chunk events
      */
@@ -550,7 +604,7 @@ public class FilteredMapBuilderTest {
         rootSpan.addSpanChunkBo(spanChunk);
 
         builder.addTransaction(List.of(rootSpan, appASpan));
-        LinkDataMap sourceLinkDataMap = builder.build().getLinkDataDuplexMap().getSourceLinkDataMap();
+        LinkDataMap sourceLinkDataMap = builder.build().getLinkDataDuplexMap().getOutLinkDataMap();
 
         final ServiceType rootType = registry.findServiceType(TestTraceUtils.TEST_STAND_ALONE_TYPE_CODE);
         // the acceptor of an asynchronous RPC is found as for a synchronous one
