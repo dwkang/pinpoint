@@ -28,6 +28,7 @@ import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPlugin;
 import com.navercorp.pinpoint.bootstrap.plugin.ProfilerPluginSetupContext;
+import com.navercorp.pinpoint.plugin.spring.ai.interceptor.ApiConstructorInterceptor;
 import com.navercorp.pinpoint.plugin.spring.ai.interceptor.ChatModelCallInterceptor;
 import com.navercorp.pinpoint.plugin.spring.ai.interceptor.ToolCallbackCallInterceptor;
 
@@ -41,7 +42,8 @@ import static com.navercorp.pinpoint.common.util.VarArgs.va;
  * A synchronous chat call is recorded as one LLM call on the span event of the model's {@code internalCall}, which
  * sends one model request in Spring AI 2.x (the tool loop runs in ChatClient's ToolCallingAdvisor). The event takes the
  * service type of the provider's SDK plugin, so the call is the same server map node, and the same LLM statistics, as
- * a call made with the SDK itself.
+ * a call made with the SDK itself. The models of the providers without an SDK plugin (Ollama, Mistral AI, DeepSeek)
+ * send with an {@code *Api} class of Spring AI and take the generic LLM type.
  * <p>
  * Only Spring AI classes are transformed: a class takes one transformer, and the SDK classes belong to the openai-java
  * and anthropic-java plugins. Streams are not recorded here: Spring AI does not see a stream that ends in an error or is
@@ -54,6 +56,8 @@ public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplat
     static final String PROMPT = "org.springframework.ai.chat.prompt.Prompt";
     static final String CHAT_RESPONSE = "org.springframework.ai.chat.model.ChatResponse";
     static final String TOOL_CONTEXT = "org.springframework.ai.chat.model.ToolContext";
+    /** The field of a Spring AI 1.x model that decides whether its internalCall runs the tool calls. */
+    static final String TOOL_EXECUTION_PREDICATE_FIELD = "toolExecutionEligibilityPredicate";
 
     private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
     private MatchableTransformTemplate transformTemplate;
@@ -67,6 +71,9 @@ public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplat
         for (SpringAiChatModel model : SpringAiChatModel.values()) {
             transformTemplate.transform(model.className(), ChatModelTransform.class,
                     TransformCallbackParametersBuilder.newBuilder().addString(model.name()).build());
+            if (model.apiClassName() != null) {
+                transformTemplate.transform(model.apiClassName(), ApiTransform.class);
+            }
         }
         transformTemplate.transform("org.springframework.ai.tool.method.MethodToolCallback", ToolCallbackTransform.class);
         transformTemplate.transform("org.springframework.ai.tool.function.FunctionToolCallback", ToolCallbackTransform.class);
@@ -89,6 +96,22 @@ public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplat
         }
     }
 
+    /**
+     * The {@code *Api} class that a model without an SDK client sends with: it keeps the base URL only inside its
+     * RestClient and WebClient, so the constructor's is kept on the instance for the model's destination.
+     */
+    public static class ApiTransform implements TransformCallback {
+        @Override
+        public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
+            final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
+            target.addField(SpringAiBaseUrlAccessor.class);
+            for (InstrumentMethod constructor : target.getDeclaredConstructors()) {
+                constructor.addInterceptor(ApiConstructorInterceptor.class);
+            }
+            return target.toBytecode();
+        }
+    }
+
     public static class ChatModelTransform implements TransformCallback {
         private final PluginLogger logger = PluginLogManager.getLogger(this.getClass());
         private final SpringAiChatModel model;
@@ -100,9 +123,10 @@ public class SpringAiPlugin implements ProfilerPlugin, MatchableTransformTemplat
         @Override
         public byte[] doInTransform(Instrumentor instrumentor, ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) throws InstrumentException {
             final InstrumentClass target = instrumentor.getInstrumentClass(loader, className, classfileBuffer);
-            if (!target.hasField(model.clientField())) {
-                // Spring AI 1.x: internalCall also runs the tool calls and the next request, it is not one model request
-                logger.info("{} has no {} field (Spring AI 1.x). Not traced.", className, model.clientField());
+            // Spring AI 1.x: internalCall also runs the tool calls and the next request, decided by the predicate, so it
+            // is not one model request. Its OpenAI and Anthropic models have no SDK client either.
+            if (!target.hasField(model.clientField()) || target.hasField(TOOL_EXECUTION_PREDICATE_FIELD)) {
+                logger.info("{} is a model of Spring AI 1.x. Not traced.", className);
                 return null;
             }
             final InstrumentMethod internalCall = target.getDeclaredMethod("internalCall", PROMPT, CHAT_RESPONSE);

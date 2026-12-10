@@ -107,6 +107,20 @@ public class SpringAiAttributesTest {
         assertEquals("api.anthropic.com", SpringAiAttributes.baseUri(new FakeChatModel("https://api.anthropic.com"), "openAiClient").getHost());
     }
 
+    /**
+     * A model that sends with an {@code *Api} class of Spring AI: the base URL that the Api's constructor took.
+     */
+    @Test
+    public void destinationOfASpringAiApi() {
+        final URI uri = SpringAiAttributes.baseUri(new FakeApiChatModel("http://ollama.local:11434"), "chatApi");
+
+        assertEquals("ollama.local", uri.getHost());
+        assertEquals(11434, uri.getPort());
+        // an Api built from clients: its constructor's first argument is a path, without a host
+        assertNull(SpringAiAttributes.baseUri(new FakeApiChatModel("/chat/completions"), "chatApi"));
+        assertNull(SpringAiAttributes.baseUri(new FakeApiChatModel(null), "chatApi"));
+    }
+
     private static ChatResponse response(String finishReason, Usage usage) {
         final Generation generation = new Generation(new AssistantMessage("Let me check."),
                 ChatGenerationMetadata.builder().finishReason(finishReason).build());
@@ -134,6 +148,31 @@ public class SpringAiAttributesTest {
 
         FakeClient(FakeClientOptions clientOptions) {
             this.clientOptions = clientOptions;
+        }
+    }
+
+    static final class FakeApiChatModel {
+        private final FakeApi chatApi = new FakeApi();
+
+        FakeApiChatModel(String baseUrl) {
+            chatApi._$PINPOINT$_setSpringAiBaseUrl(baseUrl);
+        }
+    }
+
+    /**
+     * An {@code *Api} class with the field that the plugin adds.
+     */
+    static final class FakeApi implements SpringAiBaseUrlAccessor {
+        private String baseUrl;
+
+        @Override
+        public void _$PINPOINT$_setSpringAiBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        @Override
+        public String _$PINPOINT$_getSpringAiBaseUrl() {
+            return baseUrl;
         }
     }
 
