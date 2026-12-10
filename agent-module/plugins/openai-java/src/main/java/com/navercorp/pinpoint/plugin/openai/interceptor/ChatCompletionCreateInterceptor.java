@@ -18,8 +18,10 @@ package com.navercorp.pinpoint.plugin.openai.interceptor;
 
 import com.navercorp.pinpoint.bootstrap.context.MethodDescriptor;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
 import com.navercorp.pinpoint.plugin.openai.OpenAiRecording;
@@ -31,6 +33,17 @@ public class ChatCompletionCreateInterceptor extends SpanEventSimpleAroundInterc
     public ChatCompletionCreateInterceptor(TraceContext traceContext, MethodDescriptor methodDescriptor) {
         super(traceContext, methodDescriptor);
         this.markError = OpenAiPluginConfig.isMarkError(traceContext.getProfilerConfig());
+    }
+
+    @Override
+    protected void beforeTrace(Trace trace, SpanEventRecorder recorder, Object target, Object[] args) {
+        // The HTTP client called inside must not add the endpoint to the server map again, the LLM event records it.
+        ScopeUtils.entryClientDestinationScope(trace);
+    }
+
+    @Override
+    protected void afterTrace(Trace trace, SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
+        ScopeUtils.leaveClientDestinationScope(trace);
     }
 
     @Override

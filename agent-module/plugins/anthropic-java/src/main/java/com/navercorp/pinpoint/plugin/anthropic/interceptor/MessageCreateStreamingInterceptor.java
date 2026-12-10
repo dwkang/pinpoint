@@ -19,8 +19,10 @@ package com.navercorp.pinpoint.plugin.anthropic.interceptor;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.MethodDescriptor;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicConstants;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicPluginConfig;
@@ -43,6 +45,17 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
         this.markError = AnthropicPluginConfig.isMarkError(traceContext.getProfilerConfig());
         this.streamEnable = AnthropicPluginConfig.isStreamEnable(traceContext.getProfilerConfig());
         traceContext.cacheApi(AnthropicCompletionMethodDescriptor.STREAM);
+    }
+
+    @Override
+    protected void beforeTrace(Trace trace, SpanEventRecorder recorder, Object target, Object[] args) {
+        // The HTTP client called inside must not add the endpoint to the server map again, the LLM event records it.
+        ScopeUtils.entryClientDestinationScope(trace);
+    }
+
+    @Override
+    protected void afterTrace(Trace trace, SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
+        ScopeUtils.leaveClientDestinationScope(trace);
     }
 
     @Override

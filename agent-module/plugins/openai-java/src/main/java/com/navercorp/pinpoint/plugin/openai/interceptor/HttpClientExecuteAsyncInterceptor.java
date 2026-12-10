@@ -20,8 +20,10 @@ import com.navercorp.pinpoint.bootstrap.async.AsyncContextAccessorUtils;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.MethodDescriptor;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.AsyncContextSpanEventSimpleAroundInterceptor;
+import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
 
@@ -52,6 +54,17 @@ public class HttpClientExecuteAsyncInterceptor extends AsyncContextSpanEventSimp
     @Override
     protected AsyncContext getAsyncContext(Object target, Object[] args, Object result, Throwable throwable) {
         return AsyncContextAccessorUtils.getAsyncContext(args, REQUEST_OPTIONS_INDEX);
+    }
+
+    @Override
+    protected void beforeTrace(AsyncContext asyncContext, Trace trace, SpanEventRecorder recorder, Object target, Object[] args) {
+        // The HTTP client called inside must not add the endpoint to the server map again, the LLM event records it.
+        ScopeUtils.entryClientDestinationScope(trace);
+    }
+
+    @Override
+    protected void afterTrace(AsyncContext asyncContext, Trace trace, SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
+        ScopeUtils.leaveClientDestinationScope(trace);
     }
 
     @Override

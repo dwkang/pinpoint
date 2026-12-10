@@ -163,7 +163,8 @@ calls resolves with the same descriptor.
   closes it.
 * `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first chunk, so it
   includes any delay before the caller starts consuming.
-* The okhttp plugin still records its own `OK_HTTP_CLIENT` child event. It also propagates Pinpoint headers to the external
-  host, which duplicates the destination in the server map and sends trace headers to a third party.
+* The okhttp plugin records its own child event as `OK_HTTP_CLIENT_INTERNAL`: the call enters the client destination
+  scope, so the server map does not draw the destination twice. The okhttp plugin still propagates Pinpoint headers to
+  the external host, which sends trace headers to a third party.
 * Not covered yet: Responses API, Embeddings, async streaming (`AsyncStreamResponse`), opt-in content capture.
 * `stream_options.include_usage` is not injected into requests. Without it, streamed token usage is unknown.
