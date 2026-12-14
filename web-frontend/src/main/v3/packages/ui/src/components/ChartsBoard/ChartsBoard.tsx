@@ -99,18 +99,14 @@ export const ChartsBoard = ({
                   // the slots of the histogram, in its order: LoadChart colors them by the order
                   datas={{
                     dates: timestamp || [],
-                    ...categories.reduce((prev, curr) => {
-                      const matchedHistogram = nodeData?.timeSeriesHistogram?.find(
-                        ({ key }: { key: string }) => key === curr,
-                      );
-
-                      return matchedHistogram
-                        ? {
-                            ...prev,
-                            [curr]: matchedHistogram?.values || [],
-                          }
-                        : prev;
-                    }, {}),
+                    ...Object.fromEntries(
+                      categories.flatMap<[string, number[]]>((category) => {
+                        const matchedHistogram = nodeData?.timeSeriesHistogram?.find(
+                          ({ key }: { key: string }) => key === category,
+                        );
+                        return matchedHistogram ? [[category, matchedHistogram.values || []]] : [];
+                      }),
+                    ),
                   }}
                   emptyMessage={emptyMessage}
                 />
