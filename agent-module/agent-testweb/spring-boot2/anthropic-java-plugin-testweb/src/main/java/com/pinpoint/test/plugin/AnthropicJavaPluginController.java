@@ -136,7 +136,7 @@ public class AnthropicJavaPluginController {
         }
     }
 
-    /** An SSE error event after 2 events: known limitation, recorded as status=closed without the exception. */
+    /** An SSE error event after 2 events: the call is recorded as failed, status=error with the exception. */
     @GetMapping("/messages/stream-error-event")
     public String streamErrorEvent() {
         try (StreamResponse<RawMessageStreamEvent> stream = anthropic.messages().createStreaming(params(MockAnthropicServer.MODEL_STREAM_ERROR))) {

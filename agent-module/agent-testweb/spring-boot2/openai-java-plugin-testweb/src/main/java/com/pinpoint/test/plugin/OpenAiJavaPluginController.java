@@ -137,7 +137,7 @@ public class OpenAiJavaPluginController {
         }
     }
 
-    /** An SSE error event after 2 chunks: known limitation, recorded as status=closed without the exception. */
+    /** An SSE error event after 2 chunks: the call is recorded as failed, status=error with the exception. */
     @GetMapping("/chat/stream-error-event")
     public String streamErrorEvent() {
         try (StreamResponse<ChatCompletionChunk> stream = openai.chat().completions().createStreaming(streamParams(MockOpenAiServer.MODEL_STREAM_ERROR, true))) {
