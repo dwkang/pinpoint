@@ -38,8 +38,16 @@ import java.util.Locale;
  * <p>
  * A call that ends after its request event is recorded on an event that starts when the call ends and carries
  * gen_ai.client.operation.duration: the call starts that long before the event. Otherwise the event spans the call.
+ *
+ * @param provider     gen_ai.provider.name
+ * @param startElapsed the start of the span event, relative to its span or span chunk
+ * @param duration     gen_ai.client.operation.duration in milliseconds, {@code -1} when the event spans the call
+ * @param elapsed      milliseconds, from the start of the call to the end of its response
+ * @param status       gen_ai.status ({@code completed}, {@code error}, {@code closed}) in upper case. Without one, a call
+ *                     with an exception failed ({@link #STATUS_ERROR}), and the end of any other was not observed
+ *                     ({@link #STATUS_UNKNOWN}).
  */
-public final class LlmCallCompletion {
+public record LlmCallCompletion(String provider, int startElapsed, long duration, long elapsed, String status) {
     public static final String STATUS_ERROR = "ERROR";
     public static final String STATUS_UNKNOWN = "UNKNOWN";
     /**
@@ -52,23 +60,6 @@ public final class LlmCallCompletion {
     private static final int STATUS = AnnotationKey.GEN_AI_STATUS.getCode();
 
     private static final long ABSENT = -1L;
-
-    private final String provider;
-    private final int startElapsed;
-    /**
-     * {@link #ABSENT} when the event spans the call
-     */
-    private final long duration;
-    private final long elapsed;
-    private final String status;
-
-    private LlmCallCompletion(String provider, int startElapsed, long duration, long elapsed, String status) {
-        this.provider = provider;
-        this.startElapsed = startElapsed;
-        this.duration = duration;
-        this.elapsed = elapsed;
-        this.status = status;
-    }
 
     /**
      * @return null when the span event does not complete an LLM call (it has no gen_ai.provider.name)
@@ -123,20 +114,6 @@ public final class LlmCallCompletion {
     }
 
     /**
-     * gen_ai.provider.name
-     */
-    public String provider() {
-        return provider;
-    }
-
-    /**
-     * @return milliseconds, from the start of the call to the end of its response
-     */
-    public long elapsed() {
-        return elapsed;
-    }
-
-    /**
      * @param baseTime the start time of the span or span chunk, which the span event's start is relative to
      * @return the time the call started
      */
@@ -146,14 +123,6 @@ public final class LlmCallCompletion {
             return eventStart - duration;
         }
         return eventStart;
-    }
-
-    /**
-     * gen_ai.status ({@code completed}, {@code error}, {@code closed}) in upper case. Without one, a call with an
-     * exception failed ({@link #STATUS_ERROR}), and the end of any other was not observed ({@link #STATUS_UNKNOWN}).
-     */
-    public String status() {
-        return status;
     }
 
     public boolean isError() {
@@ -182,14 +151,5 @@ public final class LlmCallCompletion {
             return Math.max(0L, Math.round(number.doubleValue() * 1000d));
         }
         return ABSENT;
-    }
-
-    @Override
-    public String toString() {
-        return "LlmCallCompletion{" +
-                "provider='" + provider + '\'' +
-                ", elapsed=" + elapsed +
-                ", status='" + status + '\'' +
-                '}';
     }
 }
