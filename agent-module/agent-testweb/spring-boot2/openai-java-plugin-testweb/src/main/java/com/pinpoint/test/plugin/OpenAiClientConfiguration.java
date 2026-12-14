@@ -43,14 +43,7 @@ public class OpenAiClientConfiguration {
                                      @Value("${openai.mock:true}") boolean mock,
                                      @Value("${openai.base-url}") String baseUrl,
                                      @Value("${openai.api-key}") String apiKey) {
-        final OpenAIOkHttpClient.Builder builder = OpenAIOkHttpClient.builder()
-                .baseUrl(baseUrl)
-                .apiKey(apiKey)
-                .maxRetries(0);
-        if (mock) {
-            builder.proxy(server.proxy());
-        }
-        return builder.build();
+        return builder(server, mock, baseUrl, apiKey).build();
     }
 
     @Bean(destroyMethod = "close")
@@ -58,14 +51,20 @@ public class OpenAiClientConfiguration {
                                           @Value("${openai.mock:true}") boolean mock,
                                           @Value("${openai.azure-base-url}") String baseUrl,
                                           @Value("${openai.api-key}") String apiKey) {
+        return builder(server, mock, baseUrl, apiKey).responseValidation(true).build();
+    }
+
+    /**
+     * A client of the base URL. With {@code mock}, every request goes to the mock server through its proxy.
+     */
+    private static OpenAIOkHttpClient.Builder builder(MockOpenAiServer server, boolean mock, String baseUrl, String apiKey) {
         final OpenAIOkHttpClient.Builder builder = OpenAIOkHttpClient.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
-                .responseValidation(true)
                 .maxRetries(0);
         if (mock) {
             builder.proxy(server.proxy());
         }
-        return builder.build();
+        return builder;
     }
 }

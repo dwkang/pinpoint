@@ -18,10 +18,9 @@ package com.pinpoint.test.plugin;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import org.springframework.util.StreamUtils;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -101,7 +100,7 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         try {
-            final String body = readBody(exchange.getRequestBody());
+            final String body = StreamUtils.copyToString(exchange.getRequestBody(), StandardCharsets.UTF_8);
 
             final String path = exchange.getRequestURI().getPath();
             if (!"POST".equals(exchange.getRequestMethod()) || path == null || !path.endsWith("/chat/completions")) {
@@ -204,15 +203,6 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
         out.flush();
     }
 
-    private static String readBody(InputStream in) throws IOException {
-        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        final byte[] bytes = new byte[4096];
-        int read;
-        while ((read = in.read(bytes)) != -1) {
-            buffer.write(bytes, 0, read);
-        }
-        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
-    }
 
     private static String find(Pattern pattern, String text) {
         final Matcher matcher = pattern.matcher(text);
