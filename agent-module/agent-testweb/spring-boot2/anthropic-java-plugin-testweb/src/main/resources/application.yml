@@ -9,7 +9,7 @@ logging:
 # proxy, to anthropic.base-url, and send the mocked client there (through the mock proxy, which cannot tunnel HTTPS).
 testweb:
   anthropic:
-    # true: start a local mock of the Messages API and send both clients to it through an HTTP proxy.
+    # true: send both clients through an HTTP proxy to the local mock of the Messages API, which always starts.
     # No API key is needed and no request leaves the machine; the base URL hosts below still become the ANTHROPIC
     # destinations in Pinpoint. false: call the base URLs directly with a real API key.
     mock: true

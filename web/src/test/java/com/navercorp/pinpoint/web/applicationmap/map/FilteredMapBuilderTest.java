@@ -370,7 +370,7 @@ public class FilteredMapBuilderTest {
         SpanEventBo synchronousFailure = newLlmEvent(OPENAI, 10, 150, llmProvider(), llmStatus("error"));
         synchronousFailure.setExceptionInfo(new ExceptionInfo(7, "429"));
         span.addSpanEvent(synchronousFailure);
-        // the future failed: an error status, no exception on the completion event
+        // the future failed: the error status alone, without the exception the plugin also records
         span.addSpanEvent(newLlmEvent(OPENAI, 300, 0));
         span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 2000,
                 newLlmEvent(OPENAI_INTERNAL, 0, 1, llmProvider(), llmStatus("error"), llmDuration(0.75))));

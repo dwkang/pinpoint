@@ -215,8 +215,8 @@ class ApplicationMapBuilderTest {
                 new OutLinkRow(self, Vertex.of(self.serviceUid(), "api.openai.com", LLM_TYPE), "host:443", 20, false));
     }
 
-    // An LLM call is recorded once, on the span event that completes it (LlmCallCompletion), as the LLM statistics
-    // read it: the node of the request type, the elapsed time of the call, and its status.
+    // An LLM call is recorded once, on the span event that completes it (LlmCallCompletion): the node of the request
+    // type, the elapsed time of the call, and its status.
 
     private static final String LLM_DESTINATION = "api.openai.com";
 
@@ -359,7 +359,7 @@ class ApplicationMapBuilderTest {
         SpanEventBo synchronousFailure = newLlmEvent(LLM_TYPE, 10, 150, provider(), status("error"));
         synchronousFailure.setExceptionInfo(new ExceptionInfo(7, "429"));
         span.addSpanEvent(synchronousFailure);
-        // the future failed: an error status, no exception on the completion event
+        // the future failed: the error status alone, without the exception the plugin also records
         SpanChunkBo spanChunk = newSpanChunk(
                 newLlmEvent(LLM_INTERNAL_TYPE, 0, 1, provider(), status("error"), duration(0.75)));
 

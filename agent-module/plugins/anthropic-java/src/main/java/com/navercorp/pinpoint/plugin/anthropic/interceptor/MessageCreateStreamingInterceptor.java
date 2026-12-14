@@ -72,7 +72,8 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
             recorder.recordException(markError, throwable);
             return;
         }
-        // Not an accessor when the SDK's own OpenTelemetry tracing wraps the stream (3.x): the request event only.
+        // Not an accessor when the SDK's own OpenTelemetry tracing wraps the stream (late 2.x and 3.x): the request
+        // event only.
         if (!(result instanceof AnthropicStreamStateAccessor)) {
             // The stream is not observed (profiler.anthropic.stream.enable=false weaves no accessor): the call is
             // recorded here, without its usage.

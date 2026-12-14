@@ -38,11 +38,12 @@ import java.util.concurrent.CompletableFuture;
  * The returned future cannot be replaced, so a whenComplete callback is registered on it. The
  * future returned by whenComplete is intentionally ignored; the caller's future is unchanged.
  * <p>
- * The SDK hands the HTTP send to another thread before create returns ({@code thenComposeAsync} on its
- * completionExecutor), so the call's AsyncContext is recorded when create starts and attached to the
- * {@link AnthropicConstants#ASYNC_CALL_SCOPE}: the RequestOptions that the SDK builds for the call take it to that
- * thread ({@link RequestOptionsConstructorInterceptor}, {@link HttpClientExecuteAsyncInterceptor}). The completion
- * callback continues the same context, as a span event has one next async id.
+ * The SDK hands the HTTP send to another thread before create returns ({@code thenComposeAsync}, on the common
+ * ForkJoinPool or on the completionExecutor of the versions that have one), so the call's AsyncContext is recorded
+ * when create starts and attached to the {@link AnthropicConstants#ASYNC_CALL_SCOPE}: the RequestOptions that the SDK
+ * builds for the call take it to that thread ({@link RequestOptionsConstructorInterceptor},
+ * {@link HttpClientExecuteAsyncInterceptor}). The completion callback continues the same context, as a span event has
+ * one next async id.
  */
 public class MessageCreateAsyncInterceptor extends SpanEventSimpleAroundInterceptorForPlugin {
     private final boolean markError;

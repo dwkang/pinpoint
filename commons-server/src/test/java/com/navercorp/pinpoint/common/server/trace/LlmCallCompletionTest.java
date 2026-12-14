@@ -153,7 +153,7 @@ class LlmCallCompletionTest {
 
     @Test
     void asynchronousCallThatFailed() {
-        // the future failed: no exception on the completion event, which records error.type
+        // the future failed: gen_ai.status alone marks the error, without the exception the plugin also records
         SpanEventBo completion = newSpanEvent(0, 1,
                 annotation(AnnotationKey.GEN_AI_PROVIDER_NAME, "openai"),
                 annotation(AnnotationKey.GEN_AI_STATUS, "error"),

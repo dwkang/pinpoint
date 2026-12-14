@@ -4,7 +4,8 @@ Pinpoint 4.x agent plugin for the official OpenAI Java SDK (`com.openai:openai-j
 synchronous, streaming and `CompletableFuture`-based calls.
 
 Target SDK range: **3.x – 4.x**. The instrumented classes, fields and method descriptors were checked with `javap`
-to be identical in 3.0.0, 3.7.1, 4.0.0 and 4.114.0 (latest as of 2026-11-30).
+to be identical in 3.0.0, 3.7.1, 4.0.0 and 4.114.0 (latest as of 2026-11-30), except the constructors of
+`RequestOptions`, which differ by version: the plugin instruments all of them.
 
 ## How it works
 
@@ -14,7 +15,7 @@ Pinpoint interceptors cannot replace return values, so the SDK's responses are n
 |---|---|---|
 | `chat().completions().create(...)` | `ChatCompletionServiceImpl.create(ChatCompletionCreateParams, RequestOptions)` | The top-level method already returns the parsed `ChatCompletion`, read in `after()`. |
 | `...createStreaming(...)` | `ChatCompletionServiceImpl.createStreaming(...)` + `com.openai.core.http.StreamResponseKt$map$1` | State is stored on the returned `StreamResponse` wrapper (`addField`). When `stream()` is called, the wrapper's Kotlin-captured `$transform` is swapped (`addSetter`, final flag removed) for a transform that observes every `ChatCompletionChunk` the caller receives. |
-| async `create(...)` | `ChatCompletionServiceAsyncImpl.create(...)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. |
+| async `create(...)` | `ChatCompletionServiceAsyncImpl.create(...)` + the `RequestOptions` constructors and its methods that return a `RequestOptions` + `com.openai.client.okhttp.OkHttpClient.executeAsync(HttpRequest, RequestOptions)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. The call's `RequestOptions` carry its AsyncContext to the HTTP send, which the SDK runs on another thread: each attempt is recorded there as an `OPENAI_INTERNAL` event. |
 
 The destination is taken from the private `clientOptions` field (`addGetter`) → `baseUrl()` host, so
 OpenAI, Azure OpenAI and OpenAI-compatible gateways appear as separate nodes.
@@ -51,14 +52,16 @@ started the call, and keeps an exception of the agent out of the SDK's code.
 ## Recorded data
 
 Service types. They use the LLM range (3000–3999): the web server map draws them as LLM nodes, with the SLOW histogram
-(5s / 15s / 30s / Slow). 2820/2821 were their prototype codes in the Database range; they are now PINOT/PINOT_EXECUTE_QUERY.
+(5s / 15s / 30s / Slow).
 
 | Code | Name | Properties | Used for |
 |---|---|---|---|
 | 3100 | `OPENAI` | terminal, recordStatistics, includeDestinationId | the request event |
-| 3101 | `OPENAI_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
+| 3101 | `OPENAI_INTERNAL` | – | the event that completes a stream or an async call: the server map counts the call on it, under the `OPENAI` node, and skips the call's request event. Also the HTTP send of an async call, which the server map skips. |
 
-Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists, `openai.*` otherwise. The
+Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists; values that every LLM
+plugin records but the conventions lack are `gen_ai.*` keys too (`gen_ai.status`, `gen_ai.request.params`), and only
+OpenAI-specific values use `openai.*`. The
 `gen_ai.*` keys and `error.type` (412–427) are shared with the anthropic-java plugin and defined in commons
 `AnnotationKey`; the `openai.*` keys (428–429) are in this plugin's `type-provider.yml`. "call" marks what the request
 event records when it completes the call (see below).
@@ -81,9 +84,6 @@ event records when it completes the call (see below).
 | 428 | `openai.response.tool_calls` (count) | sync | async |
 | 423 / 424 | `gen_ai.usage.input_tokens` / `output_tokens` | sync | ✓ (stream only with `include_usage`) |
 | 415 | `gen_ai.usage.cache_read.input_tokens` (`prompt_tokens_details.cached_tokens`) | sync | ✓ |
-
-940–969 (the `AnnotationKey` sandbox) were the prototype codes of these keys and of the keys they replaced: do not reuse
-them.
 
 ### The call
 
@@ -108,7 +108,8 @@ Prompt and completion **content is not captured**.
 
 ```properties
 profiler.openai.enable=true
-profiler.openai.stream.enable=true   # stream completion tracking (request event is always recorded)
+# stream completion tracking (the request event is always recorded)
+profiler.openai.stream.enable=true
 profiler.openai.async.enable=true
 profiler.openai.mark.error=true
 ```
@@ -138,8 +139,8 @@ agent built in `agent-module/agent/target`.
 | stream, `include_usage`, `count()` **without close** | completed on the usage chunk, tokens recorded |
 | stream, no `include_usage`, try-with-resources | completed on `finish_reason`; later `close()` is a no-op |
 | stream, caller stops after 2 chunks | `status=closed`, `chunks=2` |
-| stream with `responseValidation=true`, Azure resource URL | two nested `StreamResponseKt$map$1`, the outer one observed; Azure deployment path used; destination `my-resource.openai.azure.com:8443` |
-| async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id, with the endpoint and request model |
+| stream with `responseValidation=true`, Azure resource URL | two nested `StreamResponseKt$map$1`, the outer one observed; Azure deployment path used; end point `my-resource.openai.azure.com:8443`, destination `my-resource.openai.azure.com` |
+| async `create` | the HTTP send, then the completion (OkHttp dispatcher thread) with the endpoint and request model, each in an async child trace linked by async id |
 | SSE `error` event mid-stream | `status=error` with the SDK's exception and `error.type`, when it is thrown; `chunks=2`; later `close()` is a no-op |
 
 `javap` on openai-java-core 3.0.0, 3.7.1, 4.0.0 and 4.114.0 confirmed that `StreamResponseKt$map$1` has

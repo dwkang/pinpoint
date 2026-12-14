@@ -96,7 +96,7 @@ public class OkHttpPlugin implements ProfilerPlugin, TransformTemplateAware {
             for (InstrumentMethod method : target.getDeclaredMethods(MethodFilters.name("enqueue"))) {
                 method.addScopedInterceptor(RealCallEnqueueMethodInterceptor.class, OkHttpConstants.CALL_SCOPE);
             }
-            // 4.x + compiles it as an internal fun of Kotlin, getResponseWithInterceptorChain$okhttp
+            // 4.4 + compiles it as an internal fun of Kotlin, getResponseWithInterceptorChain$okhttp
             for (InstrumentMethod method : target.getDeclaredMethods(MethodFilters.name("getResponseWithInterceptorChain", "getResponseWithInterceptorChain$okhttp"))) {
                 method.addInterceptor(GetResponseWithInterceptorChainMethodInterceptor.class);
             }

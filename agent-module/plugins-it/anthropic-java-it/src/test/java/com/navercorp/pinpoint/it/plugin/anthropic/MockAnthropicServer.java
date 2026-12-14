@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@link #MODEL_RATE_LIMITED}: HTTP 429 with an Anthropic error body (and {@code x-should-retry: false});</li>
  *   <li>{@code "stream":true}: Server-Sent Events. message_start (usage with cache reads), a text block of 2 deltas
- *   with a ping in between, message_delta (end_turn, output tokens only) and message_stop: {@link #STREAM_EVENTS}
+ *   with a ping before them, message_delta (end_turn, output tokens only) and message_stop: {@link #STREAM_EVENTS}
  *   events, the ping not counted;</li>
  *   <li>{@link #MODEL_STREAM_TOOL_USE} with {@code "stream":true}: a text block, then a tool_use block, and a
  *   message_delta that also carries the cumulative input and cache counts;</li>

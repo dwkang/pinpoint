@@ -3,8 +3,8 @@
 Calls the OpenAI Java SDK (`com.openai:openai-java` 4.114.0 with its OkHttp client) once per request, for each call
 pattern the openai-java plugin traces.
 
-By default the app starts a local mock of the Chat Completions API (JSON and SSE responses) and routes both clients
-to it through an HTTP proxy. No API key is needed and no request leaves the machine, while the base URL hosts
+The app starts a local mock of the Chat Completions API (JSON and SSE responses) and, by default, routes both
+clients to it through an HTTP proxy. No API key is needed and no request leaves the machine, while the base URL hosts
 (`api.openai.com`, `my-resource.openai.azure.com`) still appear as the OPENAI destinations in Pinpoint.
 
 `spring-boot:start` attaches the agent built in `agent-module/agent/target`, so build the agent first.

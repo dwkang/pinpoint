@@ -140,7 +140,6 @@ class HeatmapChartServiceImplTest {
 
         int min = 100;
         int max = 133333;
-//        int timeInterval = heatmapChartService.calculateTimeInterval(min, max);
         int timeInterval = 211;
 
         int yAxis = min;

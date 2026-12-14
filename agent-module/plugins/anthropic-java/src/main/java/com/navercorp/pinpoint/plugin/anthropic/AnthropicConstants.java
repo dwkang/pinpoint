@@ -39,8 +39,9 @@ public final class AnthropicConstants {
      */
     public static final String ASYNC_CALL_SCOPE = "ANTHROPIC_ASYNC_CALL_SCOPE";
 
-    // The gen_ai.* keys of the OpenTelemetry GenAI semantic conventions are the commons AnnotationKey.GEN_AI_*, shared
-    // with the other LLM SDK plugins. Provider- or Pinpoint-specific values use an anthropic.* namespace (this plugin's
+    // The gen_ai.* keys are the commons AnnotationKey.GEN_AI_*, shared with the other LLM SDK plugins: the
+    // OpenTelemetry GenAI semantic conventions, and the values every LLM plugin records that the conventions lack
+    // (gen_ai.status, gen_ai.request.params). Anthropic-specific values use an anthropic.* namespace (this plugin's
     // type-provider.yml).
     /** Number of tool_use content blocks: tool calls the application is asked to run. */
     public static final AnnotationKey RESPONSE_TOOL_USE = AnnotationKeyProvider.getByCode(430);
@@ -51,7 +52,7 @@ public final class AnthropicConstants {
     public static final String GEN_AI_OPERATION_CHAT = "chat";
 
     public static final String STATUS_COMPLETED = "completed";
-    /** The caller closed the stream before the message ended. */
+    /** The stream ended, or the caller closed it, before message_delta brought the stop reason. */
     public static final String STATUS_CLOSED = "closed";
     public static final String STATUS_ERROR = "error";
 }

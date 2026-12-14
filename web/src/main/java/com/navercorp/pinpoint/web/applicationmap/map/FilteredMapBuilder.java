@@ -450,7 +450,8 @@ public class FilteredMapBuilder {
                             SpanEventBo spanEvent, ServiceType eventServiceType) {
         final LlmCallCompletion call = LlmCallCompletion.read(spanEvent);
         if (call == null) {
-            // the request event of a call that ends on a later event
+            // not a completion: the request event of a call that ends on a later event, or the HTTP send of an
+            // async call
             return;
         }
         final ServiceType destServiceType = LlmCallCompletion.nodeServiceType(eventServiceType, registry);

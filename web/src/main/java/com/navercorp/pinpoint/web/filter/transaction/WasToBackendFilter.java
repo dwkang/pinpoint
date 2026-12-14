@@ -74,7 +74,8 @@ public class WasToBackendFilter implements Filter<LinkContext> {
     private boolean filterLlm(SpanEventBo event, ServiceType eventServiceType, LinkContext linkContext) {
         final LlmCallCompletion call = LlmCallCompletion.read(event);
         if (call == null) {
-            // the request event of a call that ends on a later event
+            // not a completion: the request event of a call that ends on a later event, or the HTTP send of an
+            // async call
             return SpanVisitor.REJECT;
         }
         final ServiceType nodeServiceType = LlmCallCompletion.nodeServiceType(eventServiceType, registry);

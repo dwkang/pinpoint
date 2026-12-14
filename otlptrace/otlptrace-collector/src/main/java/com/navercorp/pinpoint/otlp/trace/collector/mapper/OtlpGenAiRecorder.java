@@ -32,8 +32,8 @@ import java.util.stream.Collectors;
 
 /**
  * Records the GenAI (LLM call) semconv attributes of a span as the structured gen_ai.* annotations
- * the LLM SDK plugins (openai-java, anthropic-java) record, so the server map, the filtered map and
- * the LLM statistics read an OTel LLM call with the same rule as a plugin's
+ * the LLM SDK plugins (openai-java, anthropic-java) record, so the server map and the filtered map
+ * read an OTel LLM call with the same rule as a plugin's
  * ({@code LlmCallCompletion}: gen_ai.provider.name marks the event that completes the call).
  *
  * <ul>
@@ -46,7 +46,8 @@ import java.util.stream.Collectors;
  *       ({@code input_tokens} / {@code output_tokens} / {@code cache_read_tokens} /
  *       {@code cache_creation_tokens}). 423 follows the semconv meaning, input tokens including
  *       the cached ones: a bare {@code input_tokens} excludes them (Anthropic API semantics), so
- *       the resolved cache parts are added to it. The raw attributes keep the original values.</li>
+ *       the resolved cache parts are added to it. The keys read are consumed, so a bare
+ *       {@code input_tokens} is not kept as a raw attribute: it is 423 less 415 and 416.</li>
  *   <li>425 gen_ai.response.finish_reasons: the string[] joined with commas, as the plugins record it.</li>
  *   <li>417 gen_ai.response.time_to_first_chunk (Double, seconds): the semconv attribute, then the
  *       bare {@code ttft_ms} of Claude Code converted from milliseconds.</li>
@@ -59,7 +60,7 @@ import java.util.stream.Collectors;
  * short, generic names a non-LLM instrumentation could use, and the status and error.type describe
  * an LLM call only on a GenAI span. Agent and tool spans (invoke_agent, execute_tool) carry GenAI
  * attributes too and get these annotations, but every reader of an LLM call first checks that the
- * event's ServiceType is an LLM one, so they add no link or call.</p>
+ * event's ServiceType is an LLM one, so they add no LLM link or LLM call.</p>
  *
  * <p>Only the key actually consumed is added to {@code consumedKeys} (and thereby excluded from the
  * raw attribute list); a non-promoted variant — e.g. a total_tokens, a bare key next to its semconv

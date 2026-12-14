@@ -141,9 +141,9 @@ public class OtlpTraceMapper {
                         if (OtlpGenAiTypeResolver.isRootLlmCall(rootSpan, rootAttributes)) {
                             // The root is itself an LLM call, with no span of the application around it: the
                             // call is recorded as the span's own event, as a child call span is, because the
-                            // server map, the filtered map and the LLM statistics read the calls of the span
-                            // events. Its parent is the span: the web nests the OTel events of a span by their
-                            // parent span id, and drops the ones whose parent it cannot find.
+                            // server map and the filtered map read the calls of the span events. Its parent is
+                            // the span: the web nests the OTel events of a span by their parent span id, and
+                            // drops the ones whose parent it cannot find.
                             final Span call = rootSpan.toBuilder().setParentSpanId(rootSpan.getSpanId()).build();
                             spanBo.addSpanEvent(mapSpanEvent(spanBo.getStartTimeNanos(), call, rootScopedSpan.scope(), 1, true));
                         }

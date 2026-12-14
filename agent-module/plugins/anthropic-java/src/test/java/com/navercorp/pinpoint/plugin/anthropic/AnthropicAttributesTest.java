@@ -29,7 +29,7 @@ public class AnthropicAttributesTest {
         Assertions.assertEquals("disabled", AnthropicAttributes.unionVariant(disabled.toString()));
     }
 
-    /** Variants that anthropic-java 3.x added to ThinkingConfigParam, as its toString() prints them. */
+    /** Variants that anthropic-java added to ThinkingConfigParam after 2.2.0, as its toString() prints them. */
     @Test
     public void unionVariant_newerVariants() {
         Assertions.assertEquals("adaptive",

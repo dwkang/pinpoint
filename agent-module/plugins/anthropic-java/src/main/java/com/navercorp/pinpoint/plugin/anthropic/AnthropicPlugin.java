@@ -237,8 +237,10 @@ public class AnthropicPlugin implements ProfilerPlugin, MatchableTransformTempla
                 target.addGetter(StreamSourceGetter.class, STREAM_SOURCE_FIELD);
                 target.addSetter(StreamSourceSetter.class, STREAM_SOURCE_FIELD, true);
             } else {
-                // Layout changed: a stream that fails while it is read is recorded as closed, not as failed.
-                logger.info("{} has no {} field. Anthropic stream failure tracking disabled.", className, STREAM_SOURCE_FIELD);
+                // Layout changed: a failure while the stream is read and the stream's end are not observed. The call
+                // ends on message_stop, or when the caller closes the stream.
+                logger.info("{} has no {} field. Anthropic stream failure and end tracking disabled.",
+                        className, STREAM_SOURCE_FIELD);
             }
 
             final InstrumentMethod stream = target.getDeclaredMethod("stream");

@@ -31,8 +31,9 @@ import com.navercorp.pinpoint.plugin.anthropic.AnthropicPluginConfig;
  * OkHttpClient.executeAsync(HttpRequest, RequestOptions) of anthropic-java-client-okhttp: the HTTP send of an async
  * call.
  * <p>
- * The SDK runs it on a thread of its own (the completionExecutor of ClientOptions, anthropic-completion-thread-N by
- * default), which has no trace, so the OkHttp plugin would record nothing and add no trace headers to the request.
+ * The SDK runs it on another thread: the common ForkJoinPool, or the completionExecutor of ClientOptions
+ * (anthropic-completion-thread-N by default) in the versions that have one, such as 3.15.0. That thread has no trace,
+ * so the OkHttp plugin would record nothing and add no trace headers to the request.
  * The RequestOptions of the call carry its AsyncContext ({@link RequestOptionsConstructorInterceptor}): the send
  * continues the call's trace there, and every attempt, a retry too, is an asynchronous invocation under the call's
  * request event. On a thread that has a trace already, the send is an event of that trace.

@@ -31,7 +31,8 @@ import java.util.Set;
 /**
  * Finds the span of an LLM call from its GenAI semconv attributes and maps the call's provider to
  * the LLM ServiceType the LLM SDK plugins record, so an OTel LLM call becomes an LLM node of the
- * server map instead of an UNKNOWN one. Independent of the span kind: Claude Code exports its
+ * server map, where a CLIENT span would draw an UNKNOWN node and an INTERNAL one no node. Any span
+ * kind but SERVER and CONSUMER, which receive a request: Claude Code exports its
  * {@code claude_code.llm_request} span as INTERNAL.
  *
  * <p>A span is an LLM call when it has a provider ({@code gen_ai.provider.name}, else the deprecated

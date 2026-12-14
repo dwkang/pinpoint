@@ -163,8 +163,6 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  * <tr><td>2811</td><td>AWS_SDK_S3_INTERNAL</td></tr>
  * <tr><td>2820</td><td>PINOT</td></tr>
  * <tr><td>2821</td><td>PINOT_EXECUTE_QUERY</td></tr>
- * <tr><td><s>2830</s></td><td><s>ANTHROPIC</s> prototype, moved to 3200, do not reuse</td></tr>
- * <tr><td><s>2831</s></td><td><s>ANTHROPIC_INTERNAL</s> prototype, moved to 3201, do not reuse</td></tr>
  * </table>
  *
  * <h3>Database Sandbox (2900 ~ 2999)</h3>

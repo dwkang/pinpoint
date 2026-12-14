@@ -308,8 +308,9 @@ public abstract class AnthropicJavaITBase {
     }
 
     /**
-     * The SDK sends the request from a thread of its own, and the future completes on an OkHttp dispatcher thread:
-     * the send and the result are recorded in async child traces of the request event.
+     * The SDK sends the request from another thread, and the future completes on an OkHttp dispatcher thread (on the
+     * completionExecutor in the versions that have one, such as 3.15.0): the send and the result are recorded in async
+     * child traces of the request event.
      */
     @Test
     public void createAsync() throws Exception {
@@ -334,8 +335,9 @@ public abstract class AnthropicJavaITBase {
     }
 
     /**
-     * Every attempt of the call is sent under it: the retry, which the SDK sends from a timer thread, takes the same
-     * RequestOptions as the first attempt.
+     * Every attempt of the call is sent under it: the retry, which the SDK sends from a timer thread (from the
+     * completionExecutor in the versions that have one, such as 3.15.0), takes the same RequestOptions as the first
+     * attempt.
      */
     @Test
     public void createAsyncRetry() throws Exception {

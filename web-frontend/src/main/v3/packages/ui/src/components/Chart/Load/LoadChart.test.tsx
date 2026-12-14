@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { render } from '@testing-library/react';
 
-// echarts 와 인스턴스 훅은 모킹해, LoadChart 가 chart.setOption 에 넘기는 시리즈의 색만 본다.
+// echarts 와 인스턴스 훅은 모킹해, LoadChart 가 chart.setOption 에 넘기는 시리즈(색, id)와 병합 옵션만 본다.
 const mockSetOption = vi.fn();
 
 vi.mock('echarts/core', () => ({ use: vi.fn() }));
@@ -63,8 +63,8 @@ describe('LoadChart', () => {
     ]);
   });
 
-  test('should replace the series so that the slots keep the order of the keys', () => {
-    // 5s is the third slot of NORMAL and the first of SLOW: the default merge would map it by name
+  test('should replace the series so that the ones the new data lacks are removed', () => {
+    // the default merge keeps drawing a series the new data does not have (no data, a missing slot)
     render(<LoadChart datas={{ dates: [1], '5s': [1], '15s': [1], '30s': [1], Slow: [1] }} />);
 
     const [, mergeArg] = mockSetOption.mock.calls[0];

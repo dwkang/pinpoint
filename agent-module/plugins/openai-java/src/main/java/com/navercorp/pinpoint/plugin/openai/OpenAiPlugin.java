@@ -184,8 +184,11 @@ public class OpenAiPlugin implements ProfilerPlugin, MatchableTransformTemplateA
                 target.addGetter(StreamSourceGetter.class, STREAM_SOURCE_FIELD);
                 target.addSetter(StreamSourceSetter.class, STREAM_SOURCE_FIELD, true);
             } else {
-                // Layout changed: a stream that fails while it is read is recorded as closed, not as failed.
-                logger.info("{} has no {} field. OpenAI stream failure tracking disabled.", className, STREAM_SOURCE_FIELD);
+                // Layout changed: a failure while the stream is read and the stream's end are not observed. The call
+                // ends on the usage chunk or, without include_usage, on finish_reason of every choice, or when the
+                // caller closes the stream.
+                logger.info("{} has no {} field. OpenAI stream failure and end tracking disabled.",
+                        className, STREAM_SOURCE_FIELD);
             }
 
             final InstrumentMethod stream = target.getDeclaredMethod("stream");

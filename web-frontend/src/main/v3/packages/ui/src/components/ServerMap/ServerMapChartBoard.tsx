@@ -226,7 +226,7 @@ export const ServerMapChartsBoardFetcher = ({
     serverMapCurrentTarget?.type === 'edge' ||
     !!(currentTargetData as GetServerMap.NodeData)?.isAuthorized;
 
-  // LLM 노드의 차트는 configuration의 `llmNodeApiPath`로 조회한다
+  // LLM 노드의 스캐터·히트맵은 configuration의 `llmNodeApiPath`로 조회한다
   const isLlmNode = isLlmNodeCategory((currentTargetData as GetServerMap.NodeData)?.nodeCategory);
   // SERVER 노드, 그리고 그 API가 있으면 LLM 노드의 스캐터·히트맵을 그린다.
   // 아무것도 고르지 않았을 때(루트 application)도 그린다.

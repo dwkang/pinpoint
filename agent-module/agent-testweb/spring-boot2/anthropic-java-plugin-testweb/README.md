@@ -3,7 +3,7 @@
 Calls the Anthropic Java SDK (`com.anthropic:anthropic-java` 3.15.0 with its OkHttp client) once per request, for each
 call pattern the anthropic-java plugin traces.
 
-By default the app starts a local mock of the Messages API (JSON and SSE responses) and routes both clients to it
+The app starts a local mock of the Messages API (JSON and SSE responses) and, by default, routes both clients to it
 through an HTTP proxy. No API key is needed and no request leaves the machine, while the base URL hosts
 (`api.anthropic.com`, `llm-gateway.example.com`) still appear as the ANTHROPIC destinations in Pinpoint.
 

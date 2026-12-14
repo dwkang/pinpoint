@@ -179,8 +179,8 @@ export const LoadChart = ({
           series,
           graphic: buildEmptyMessageGraphic(hasData, emptyMessage, { fontSize: 14, top: '30%' }),
         },
-        // 기본 병합은 시리즈를 이름으로 먼저 맞춘다. 5s 는 1s/3s/5s 에선 세 번째, 5s/15s/30s 에선 첫 번째 슬롯이라
-        // 노드를 바꾸면 스택 순서가 섞이므로, 넘긴 순서 그대로 교체한다.
+        // 슬롯 순서는 시리즈 id 가 지킨다. 기본 병합은 새 데이터에 없는 시리즈(데이터 없음, 빠진 슬롯)를 남겨 계속
+        // 그리므로, 넘긴 시리즈로 교체한다.
         { replaceMerge: ['series'] },
       );
     };

@@ -231,7 +231,7 @@ public final class AnthropicAttributes {
                 sb.append(", thinking=enabled(budget_tokens=").append(config.asEnabled().budgetTokens()).append(')');
                 return;
             }
-            // disabled, or a type added after 2.2.0 (3.x: adaptive, between_tools)
+            // disabled, or a type added after 2.2.0 (adaptive, between_tools)
             final String type = unionVariant(config.toString());
             if (type != null) {
                 sb.append(", thinking=").append(type);

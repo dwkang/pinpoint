@@ -339,10 +339,11 @@ public class ApplicationMapBuilder {
             final int elapsed;
             final boolean hasException;
             if (spanEventType.isLlm()) {
-                // an LLM call is recorded once, on the span event that completes it, as the LLM statistics read it
+                // an LLM call is recorded once, on the span event that completes it (LlmCallCompletion)
                 final LlmCallCompletion call = LlmCallCompletion.read(spanEvent);
                 if (call == null) {
-                    // the request event of a call that ends on a later event
+                    // not a completion: the request event of a call that ends on a later event, or the HTTP send
+                    // of an async call
                     continue;
                 }
                 outServiceType = LlmCallCompletion.nodeServiceType(spanEventType, registry);
@@ -390,7 +391,7 @@ public class ApplicationMapBuilder {
             }
         }
         if (spanEventType.getCategory() == ServiceTypeCategory.LLM) {
-            // empty LLM endpoint id
+            // empty LLM destination id
             if (spanEventApplicationName == null) {
                 return LlmCallCompletion.UNKNOWN_DESTINATION;
             }

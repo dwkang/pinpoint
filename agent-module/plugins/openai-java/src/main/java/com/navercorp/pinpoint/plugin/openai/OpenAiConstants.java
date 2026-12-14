@@ -39,8 +39,9 @@ public final class OpenAiConstants {
      */
     public static final String ASYNC_CALL_SCOPE = "OPENAI_ASYNC_CALL_SCOPE";
 
-    // The gen_ai.* keys of the OpenTelemetry GenAI semantic conventions are the commons AnnotationKey.GEN_AI_*, shared
-    // with the other LLM SDK plugins. Provider- or Pinpoint-specific values use an openai.* namespace (this plugin's
+    // The gen_ai.* keys are the commons AnnotationKey.GEN_AI_*, shared with the other LLM SDK plugins: the
+    // OpenTelemetry GenAI semantic conventions, and the values every LLM plugin records that the conventions lack
+    // (gen_ai.status, gen_ai.request.params). OpenAI-specific values use an openai.* namespace (this plugin's
     // type-provider.yml).
     public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(428);
     public static final AnnotationKey STREAM_CHUNKS = AnnotationKeyProvider.getByCode(429);
@@ -50,7 +51,7 @@ public final class OpenAiConstants {
     public static final String GEN_AI_OPERATION_CHAT = "chat";
 
     public static final String STATUS_COMPLETED = "completed";
-    /** The caller closed the stream before the final chunk arrived. */
+    /** The stream ended, or the caller closed it, before finish_reason came for every choice. */
     public static final String STATUS_CLOSED = "closed";
     public static final String STATUS_ERROR = "error";
 }

@@ -4,7 +4,9 @@ Pinpoint 4.x agent plugin for the official Anthropic Java SDK (`com.anthropic:an
 synchronous, streaming and `CompletableFuture`-based calls.
 
 Target SDK range: **2.x – 3.x** (2.0.0 – 3.15.0, latest as of 2026-12-01). The instrumented classes, fields and method
-descriptors were checked with `javap` to be identical in 2.0.0, 2.1.0, 2.2.0, 2.57.0, 2.58.0, 2.75.0, 3.0.0 and 3.15.0.
+descriptors were checked with `javap` to be identical in 2.0.0, 2.1.0, 2.2.0, 2.57.0, 2.58.0, 2.75.0, 3.0.0 and 3.15.0,
+except the constructors of `RequestOptions` and its methods that return a `RequestOptions`, which differ by version: the
+plugin instruments all of them.
 anthropic-java is generated like openai-java, so the plugin uses the same hooks as the openai-java plugin.
 
 ## How it works
@@ -15,7 +17,7 @@ Pinpoint interceptors cannot replace return values, so the SDK's responses are n
 |---|---|---|
 | `messages().create(...)` | `MessageServiceImpl.create(MessageCreateParams, RequestOptions)` | The top-level method already returns the parsed `Message`, read in `after()`. |
 | `...createStreaming(...)` | `MessageServiceImpl.createStreaming(...)` + `com.anthropic.core.http.StreamResponseKt$map$1` | State is stored on the returned `StreamResponse` wrapper (`addField`). When `stream()` is called, the wrapper's Kotlin-captured `$transform` is swapped (`addSetter`, final flag removed) for a transform that observes every `RawMessageStreamEvent` the caller receives. |
-| async `create(...)` | `MessageServiceAsyncImpl.create(...)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. |
+| async `create(...)` | `MessageServiceAsyncImpl.create(...)` + the `RequestOptions` constructors and its methods that return a `RequestOptions` + `com.anthropic.client.okhttp.OkHttpClient.executeAsync(HttpRequest, RequestOptions)` | A `whenComplete` callback is attached to the returned future; the caller's future is untouched. The call's `RequestOptions` carry its AsyncContext to the HTTP send, which the SDK runs on another thread: each attempt is recorded there as an `ANTHROPIC_INTERNAL` event. |
 
 The destination is the host of the client's base URL, so the Anthropic API, Amazon Bedrock and Google Vertex AI
 backends and LLM gateways appear as separate nodes. It is read from the private `clientOptions` field (`addGetter`):
@@ -55,14 +57,16 @@ started the call, and keeps an exception of the agent out of the SDK's code.
 ## Recorded data
 
 Service types. They use the LLM range (3000–3999), like `OPENAI` (3100/3101): the web server map draws them as LLM
-nodes, with the SLOW histogram (5s / 15s / 30s / Slow). 2830/2831 were their prototype codes in the Database range.
+nodes, with the SLOW histogram (5s / 15s / 30s / Slow).
 
 | Code | Name | Properties | Used for |
 |---|---|---|---|
 | 3200 | `ANTHROPIC` | terminal, recordStatistics, includeDestinationId | the request event |
-| 3201 | `ANTHROPIC_INTERNAL` | – | stream / async completion event; without recordStatistics, its destination adds no server map statistics |
+| 3201 | `ANTHROPIC_INTERNAL` | – | the event that completes a stream or an async call: the server map counts the call on it, under the `ANTHROPIC` node, and skips the call's request event. Also the HTTP send of an async call, which the server map skips. |
 
-Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists, `anthropic.*` otherwise.
+Annotation keys. Names follow the OpenTelemetry GenAI semantic conventions where one exists; values that every LLM
+plugin records but the conventions lack are `gen_ai.*` keys too (`gen_ai.status`, `gen_ai.request.params`), and only
+Anthropic-specific values use `anthropic.*`.
 The `gen_ai.*` keys and `error.type` (412–427) are shared with the openai-java plugin and defined in commons
 `AnnotationKey`; the `anthropic.*` keys (430–431) are in this plugin's `type-provider.yml`. "call" marks what the
 request event records when it completes the call (see below).
@@ -87,17 +91,14 @@ request event records when it completes the call (see below).
 | 415 | `gen_ai.usage.cache_read.input_tokens` (`cache_read_input_tokens`) | sync | ✓ |
 | 416 | `gen_ai.usage.cache_write.input_tokens` (`cache_creation_input_tokens`) | sync | ✓ |
 
-940–969 (the `AnnotationKey` sandbox) were the prototype codes of these keys and of the keys they replaced: do not reuse
-them.
-
 `gen_ai.usage.input_tokens` is every input token, as the semantic conventions define it and as the openai-java plugin
 (`prompt_tokens`) and the SDK's own OpenTelemetry spans report it: the API's `input_tokens` plus
 `cache_read_input_tokens` and `cache_creation_input_tokens`, which are also recorded on their own (415, 416). In a
 stream, the input and cache counts come from `message_start`, superseded by the cumulative ones of `message_delta` when
 the API sends them there.
 
-`thinking` in `gen_ai.request.params` is `enabled(budget_tokens=N)`, `disabled`, or the name of a type added in 3.x
-(`adaptive`, `between_tools`), taken from the union's `toString()` because the plugin is compiled against 2.2.0.
+`thinking` in `gen_ai.request.params` is `enabled(budget_tokens=N)`, `disabled`, or the name of a type added after
+2.2.0 (`adaptive`, `between_tools`), taken from the union's `toString()` because the plugin is compiled against 2.2.0.
 
 ### The call
 
@@ -122,7 +123,8 @@ Prompt and completion **content is not captured**.
 
 ```properties
 profiler.anthropic.enable=true
-profiler.anthropic.stream.enable=true   # stream completion tracking (request event is always recorded)
+# stream completion tracking (the request event is always recorded)
+profiler.anthropic.stream.enable=true
 profiler.anthropic.async.enable=true
 profiler.anthropic.mark.error=true
 ```
@@ -153,8 +155,8 @@ and latest 3.x (no sampling parameters). They need the agent built in `agent-mod
 | stream, `count()` **without close**, with a `ping` | completed on `message_stop`, 7 events, tokens recorded |
 | stream with a `tool_use` block, try-with-resources | `tool_use=1`; the input and cache counts of `message_delta` supersede `message_start`'s; later `close()` is a no-op |
 | stream, caller stops after 2 events | `status=closed`, `events=2`, input tokens of `message_start`, no output tokens, no TTFT |
-| stream with `responseValidation=true`, gateway base URL | two nested `StreamResponseKt$map$1`, the outer one observed; destination `llm-gateway.example.com:8443` |
-| async `create` | completion in an async child trace (OkHttp dispatcher thread) linked by async id |
+| stream with `responseValidation=true`, gateway base URL | two nested `StreamResponseKt$map$1`, the outer one observed; end point `llm-gateway.example.com:8443`, destination `llm-gateway.example.com` |
+| async `create` | the HTTP send, then the completion, each in an async child trace linked by async id |
 | SSE `error` event mid-stream | `status=error` with the `SseException` and `error.type`, when it is thrown; `events=2`; later `close()` is a no-op |
 
 `javap` on anthropic-java-core 2.0.0 – 3.15.0 confirmed that `StreamResponseKt$map$1` has
@@ -176,7 +178,7 @@ calls resolves with the same descriptor, except `ClientOptions.baseUrl()` (2.2.0
   closes it.
 * `gen_ai.response.time_to_first_chunk` is taken when the caller's stream pipeline receives the first `content_block_delta`, so it
   includes any delay before the caller starts consuming.
-* With the SDK's own OpenTelemetry tracing turned on (3.x, `OpenTelemetryOptions` with a tracer provider), the SDK wraps
+* With the SDK's own OpenTelemetry tracing turned on (late 2.x and 3.x, `OpenTelemetryOptions` with a tracer provider), the SDK wraps
   the stream in its own class: only the request event is recorded for streams.
 * Before 2.58.0, the destination of a client with an HTTP client other than the SDK's OkHttp one is not recorded.
 * The okhttp plugin records its own child event as `OK_HTTP_CLIENT_INTERNAL`: the call enters the client destination

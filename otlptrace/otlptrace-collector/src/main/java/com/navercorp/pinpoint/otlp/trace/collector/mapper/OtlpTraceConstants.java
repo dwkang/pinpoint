@@ -139,7 +139,7 @@ public class OtlpTraceConstants {
     // by OtlpGrpcStatusResolver.
     public static final int ANNOTATION_KEY_GRPC_STATUS = 160;
     // GenAI (LLM) semconv, promoted by OtlpGenAiRecorder to the structured gen_ai.* annotations the
-    // LLM SDK plugins record (AnnotationKey 412~425). Provider: gen_ai.provider.name, before the
+    // LLM SDK plugins record (AnnotationKey 412~417, 419~425). Provider: gen_ai.provider.name, before the
     // deprecated gen_ai.system it replaced (Claude Code still emits only gen_ai.system). Tokens:
     // current semconv names input_tokens/output_tokens, the pre-rename semconv used
     // prompt_tokens/completion_tokens, and Claude Code emits bare nonstandard keys

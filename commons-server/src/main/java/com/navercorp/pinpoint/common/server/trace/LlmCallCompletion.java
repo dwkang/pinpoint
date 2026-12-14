@@ -28,8 +28,8 @@ import java.util.Locale;
 
 /**
  * The end of an LLM call, read from the span event that an LLM SDK plugin records the call on: the gen_ai.* keys of
- * commons {@link AnnotationKey}. The server map links and the LLM statistics read a call with this one rule, so both
- * count a call once, with the same elapsed time and status.
+ * commons {@link AnnotationKey}. Every reader of a call (the collector's server map links, the web's filtered map and
+ * its link filter) reads it with this one rule, so each counts a call once, with the same elapsed time and status.
  * <p>
  * The event that completes a call is the request event of a synchronous call (or of a call that failed, or of a stream
  * that is not observed), or the event recorded when a stream or an asynchronous call ends. It carries
@@ -37,12 +37,14 @@ import java.util.Locale;
  * does not, so a call is read once.
  * <p>
  * A call that ends after its request event is recorded on an event that starts when the call ends and carries
- * gen_ai.client.operation.duration: the call starts that long before the event. Otherwise the event spans the call.
+ * gen_ai.client.operation.duration: the call starts that long before the event. Otherwise the event spans the call as
+ * observed: the request event of a stream that is not observed ends with the response headers.
  *
  * @param provider     gen_ai.provider.name
  * @param startElapsed the start of the span event, relative to its span or span chunk
  * @param duration     gen_ai.client.operation.duration in milliseconds, {@code -1} when the event spans the call
- * @param elapsed      milliseconds, from the start of the call to the end of its response
+ * @param elapsed      milliseconds, from the start of the call to its observed end: the end of its response, or the
+ *                     response headers of a stream that is not observed
  * @param status       gen_ai.status ({@code completed}, {@code error}, {@code closed}) in upper case. Without one, a call
  *                     with an exception failed ({@link #STATUS_ERROR}), and the end of any other was not observed
  *                     ({@link #STATUS_UNKNOWN}).
