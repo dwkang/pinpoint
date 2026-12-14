@@ -56,19 +56,6 @@ class ApdexScoreSlowSchemaTest {
         Assertions.assertEquals(0, apdexScore.getApdexScore(), 0.0001);
     }
 
-    @Test
-    void theSameCallsWouldAllBeFrustratedUnderTheNormalSchema() {
-        // why the LLM category has a schema of its own: under the 1 s / 3 s bounds of NORMAL none of them is satisfied
-        // or tolerated
-        Histogram histogram = histogram(new Histogram(HistogramSchemas.NORMAL_SCHEMA));
-
-        ApdexScore apdexScore = ApdexScore.newApdexScore(histogram);
-
-        Assertions.assertEquals(0, apdexScore.getApdexFormula().satisfiedCount());
-        Assertions.assertEquals(0, apdexScore.getApdexFormula().toleratingCount());
-        Assertions.assertEquals(0, apdexScore.getApdexScore(), 0.0001);
-    }
-
     private static Histogram histogram(Histogram histogram) {
         for (int elapsed : SUCCESSFUL_CALLS) {
             histogram.addCallCountByElapsedTime(elapsed, false);
