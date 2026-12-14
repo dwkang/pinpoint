@@ -83,20 +83,20 @@ describe('useGetScatterData', () => {
     expect(calledUrl).toContain('serviceTypeName=SPRING_BOOT');
     expect(calledUrl).toContain('xGroupUnit=10');
     expect(calledUrl).toContain('yGroupUnit=100');
-    expect(calledUrl).not.toContain('destinationId');
   });
 
-  // 서버맵의 LLM 노드는 그 호출을 llmStat API에서 읽는다. 노드의 applicationName은 호출의 destinationId다.
-  test('reads an LLM node from the llmStat API with its destinationId', async () => {
+  // 서버맵의 LLM 노드는 그 호출을 configuration이 알려 준 API에서 SERVER 노드와 같은 파라미터로 읽는다.
+  test('reads an LLM node from the given API with the parameters of a server node', async () => {
     (global.fetch as Mock).mockResolvedValue({
       ok: true,
       json: async () => ({ complete: true }),
     });
     const llmNode = { applicationName: 'api.openai.com', serviceType: 'OPENAI' } as ApplicationType;
 
-    const { result } = renderHook(() => useGetScatterData(llmNode, dateRange, undefined, true), {
-      wrapper: createWrapper(),
-    });
+    const { result } = renderHook(
+      () => useGetScatterData(llmNode, dateRange, undefined, '/api/llmNode'),
+      { wrapper: createWrapper() },
+    );
 
     act(() => {
       result.current.setQueryParams((prev) => ({ ...prev, xGroupUnit: 10, yGroupUnit: 100 }));
@@ -108,10 +108,9 @@ describe('useGetScatterData', () => {
       (global.fetch as Mock).mock.calls[0][0] as string,
       'http://localhost',
     );
-    expect(calledUrl.pathname).toBe(END_POINTS.LLM_NODE_SCATTER);
-    expect(calledUrl.searchParams.get('destinationId')).toBe('api.openai.com');
+    expect(calledUrl.pathname).toBe('/api/llmNode/scatter');
+    expect(calledUrl.searchParams.get('application')).toBe('api.openai.com');
     expect(calledUrl.searchParams.get('serviceTypeName')).toBe('OPENAI');
-    expect(calledUrl.searchParams.has('application')).toBe(false);
     expect(calledUrl.searchParams.get('limit')).toBe('10000');
   });
 

@@ -4,6 +4,7 @@ import {
   HeatmapToolbarOption,
 } from './core/HeatmapChartCore';
 import {
+  useConfiguration,
   useServerMapSearchParameters,
   useStoragedSetting,
   useGetHeatmapAppData,
@@ -38,8 +39,8 @@ export interface HeatmapFetcherProps {
    */
   serviceName?: string;
   /**
-   * 서버맵의 LLM 노드다. llmStat API로 조회하고, 여는 화면에 `nodeCategory=LLM`을 싣는다.
-   * 설정(Y축 등)은 스캐터처럼 SERVER 노드와 같은 것을 쓴다.
+   * 서버맵의 LLM 노드다. configuration의 `llmNodeApiPath`로 조회하고, 여는 화면에 `nodeCategory=LLM`을
+   * 싣는다. 설정(Y축 등)은 스캐터처럼 SERVER 노드와 같은 것을 쓴다.
    */
   isLlmNode?: boolean;
 }
@@ -68,7 +69,12 @@ export const HeatmapFetcher = ({
     maxElapsedTime: Number(setting?.yMax) || DefaultAxisY[1],
     agentId: agentId,
   };
-  const { data, isLoading, error } = useGetHeatmapAppData(parameters, serviceName, isLlmNode);
+  const configuration = useConfiguration();
+  const { data, isLoading, error } = useGetHeatmapAppData(
+    parameters,
+    serviceName,
+    isLlmNode ? configuration?.llmNodeApiPath : undefined,
+  );
 
   const handleExpand = () => {
     window.open(

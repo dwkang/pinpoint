@@ -226,18 +226,18 @@ export const ServerMapChartsBoardFetcher = ({
     serverMapCurrentTarget?.type === 'edge' ||
     !!(currentTargetData as GetServerMap.NodeData)?.isAuthorized;
 
-  // LLM 노드의 차트는 llmStat API로 조회한다
+  // LLM 노드의 차트는 configuration의 `llmNodeApiPath`로 조회한다
   const isLlmNode = isLlmNodeCategory((currentTargetData as GetServerMap.NodeData)?.nodeCategory);
-  // SERVER 노드, 그리고 llmStat API가 있으면(`showLlmStat`) LLM 노드의 스캐터·히트맵을 그린다.
+  // SERVER 노드, 그리고 그 API가 있으면 LLM 노드의 스캐터·히트맵을 그린다.
   // 아무것도 고르지 않았을 때(루트 application)도 그린다.
   const shouldHideScatter = React.useCallback(() => {
     return (
       !!currentTargetData &&
       (currentTargetData as GetServerMap.NodeData).nodeCategory !==
         GetServerMap.NodeCategory.SERVER &&
-      !(isLlmNode && configuration?.showLlmStat)
+      !(isLlmNode && configuration?.llmNodeApiPath)
     );
-  }, [currentTargetData, isLlmNode, configuration?.showLlmStat]);
+  }, [currentTargetData, isLlmNode, configuration?.llmNodeApiPath]);
 
   const [timestamp, setTimestamp] = React.useState(data?.timestamp);
   React.useEffect(() => {

@@ -3,6 +3,9 @@ import { expect, test, vi } from 'vitest';
 import type { HeatmapChartCoreProps } from './core/HeatmapChartCore';
 import { HeatmapFetcher } from './HeatmapFetcher';
 
+const { useGetHeatmapAppData } = vi.hoisted(() => ({
+  useGetHeatmapAppData: vi.fn((..._args: unknown[]) => ({ isLoading: false })),
+}));
 vi.mock('@pinpoint-fe/ui/src/hooks', () => ({
   useServerMapSearchParameters: () => ({
     dateRange: { from: new Date(1000), to: new Date(2000) },
@@ -10,7 +13,8 @@ vi.mock('@pinpoint-fe/ui/src/hooks', () => ({
   }),
   useRequestService: () => 'svc',
   useStoragedSetting: () => [{ yMin: 0, yMax: 200 }, vi.fn()],
-  useGetHeatmapAppData: () => ({ isLoading: false }),
+  useConfiguration: () => ({ llmNodeApiPath: '/api/llmNode' }),
+  useGetHeatmapAppData,
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('./core/HeatmapChartCore', () => ({
@@ -47,4 +51,26 @@ test('keeps the selected LLM instance in expanded charts and dragged transaction
   expect(chart.searchParams.get('nodeCategory')).toBe('LLM');
   expect(transactions.searchParams.get('nodeCategory')).toBe('LLM');
   open.mockRestore();
+});
+
+// LLM 노드만 configuration의 `llmNodeApiPath`로 조회한다. 다른 노드는 SERVER API다.
+test('reads only an LLM node from the API of the configuration', () => {
+  render(
+    <HeatmapFetcher
+      nodeData={{ applicationName: 'api.openai.com', serviceType: 'OPENAI' }}
+      isLlmNode
+    />,
+  );
+  expect(useGetHeatmapAppData).toHaveBeenLastCalledWith(
+    expect.objectContaining({ applicationName: 'api.openai.com' }),
+    undefined,
+    '/api/llmNode',
+  );
+
+  render(<HeatmapFetcher nodeData={{ applicationName: 'app', serviceType: 'TOMCAT' }} />);
+  expect(useGetHeatmapAppData).toHaveBeenLastCalledWith(
+    expect.objectContaining({ applicationName: 'app' }),
+    undefined,
+    undefined,
+  );
 });

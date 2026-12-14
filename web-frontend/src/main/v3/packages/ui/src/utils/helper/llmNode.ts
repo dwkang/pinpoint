@@ -2,7 +2,7 @@ import { GetServerMap } from '@pinpoint-fe/ui/src/constants';
 
 /**
  * A server map LLM node (an LLM endpoint the applications call) has no trace index of its own: its scatter, heatmap
- * and drag read the calls of the llmStat API, which only the NAVER build has (`showLlmStat`).
+ * and drag read its calls from the API that a module keeping them names (`llmNodeApiPath` of the configuration).
  * The pages it opens in a new tab (full screen charts, transaction list) carry `nodeCategory=LLM` in the query string.
  */
 export const NODE_CATEGORY_QUERY = 'nodeCategory';

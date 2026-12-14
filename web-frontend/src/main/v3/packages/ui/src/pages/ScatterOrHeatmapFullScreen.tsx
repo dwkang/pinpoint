@@ -47,7 +47,7 @@ export const ScatterOrHeatmapFullScreenPage = () => {
   const isForbidden = useIsForbiddenPath();
   const isRealtime = dateRange.isRealtime;
   const agentId = searchParameters.agentId;
-  // 서버맵의 LLM 노드의 차트다(`nodeCategory=LLM`): llmStat API로 조회하고, 실시간 보기는 없다.
+  // 서버맵의 LLM 노드의 차트다(`nodeCategory=LLM`): `llmNodeApiPath`로 조회하고, 실시간 보기는 없다.
   const isLlmNode = isLlmNodeCategory(searchParameters[NODE_CATEGORY_QUERY]);
   // 이 화면의 service는 경로에 실려 온 값 하나로 정해진다. 전역 선택값으로 폴백하지 않는다 —
   // 확대 버튼은 새 탭을 열기 때문에, 원래 탭에서 service를 바꾸면 이 화면이 조회하던 대상과

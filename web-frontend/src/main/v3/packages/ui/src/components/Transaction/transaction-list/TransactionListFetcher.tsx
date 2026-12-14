@@ -1,6 +1,10 @@
 import React from 'react';
 import { useAtom } from 'jotai';
-import { useGetHeatmapDrag, useTransactionSearchParameters } from '@pinpoint-fe/ui/src/hooks';
+import {
+  useConfiguration,
+  useGetHeatmapDrag,
+  useTransactionSearchParameters,
+} from '@pinpoint-fe/ui/src/hooks';
 import { TransactionListTable, TransactionListTableProps } from '../..';
 import { transactionListDatasAtom } from '@pinpoint-fe/ui/src/atoms';
 import { HeatmapDrag } from '@pinpoint-fe/ui/src/constants';
@@ -11,7 +15,13 @@ export interface TransactionListFetcherProps extends TransactionListTableProps {
 
 export const TransactionListFetcher = ({ params, ...props }: TransactionListFetcherProps) => {
   const { application, dragInfo, isLlmNode } = useTransactionSearchParameters();
-  const { data } = useGetHeatmapDrag({ application, dragInfo, x2: params?.x2, isLlmNode });
+  const configuration = useConfiguration();
+  const { data } = useGetHeatmapDrag({
+    application,
+    dragInfo,
+    x2: params?.x2,
+    llmNodeApiPath: isLlmNode ? configuration?.llmNodeApiPath : undefined,
+  });
   const [transactionListData, setTransactionListDataAtom] = useAtom(transactionListDatasAtom);
 
   React.useEffect(() => {

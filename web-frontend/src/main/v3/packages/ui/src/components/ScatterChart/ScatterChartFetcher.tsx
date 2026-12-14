@@ -9,6 +9,7 @@ import {
   getTransactionListQueryString,
 } from '@pinpoint-fe/ui/src/utils';
 import {
+  useConfiguration,
   useGetScatterData,
   useServerMapSearchParameters,
   useRequestService,
@@ -27,7 +28,10 @@ export interface ScatterChartFetcherProps {
    * 고른 경우). 넘기지 않으면 화면의 service로 조회한다.
    */
   serviceName?: string;
-  /** 서버맵의 LLM 노드다. llmStat API로 조회하고, 여는 화면에 `nodeCategory=LLM`을 싣는다. */
+  /**
+   * 서버맵의 LLM 노드다. configuration의 `llmNodeApiPath`로 조회하고, 여는 화면에 `nodeCategory=LLM`을
+   * 싣는다.
+   */
   isLlmNode?: boolean;
 }
 
@@ -49,11 +53,12 @@ export const ScatterChartFetcher = ({
   const [x, setX] = React.useState<[number, number]>([from, to]);
   const [y, setY] = useStoragedAxisY();
   const isScatterMounted = scatterRef.current?.isMounted();
+  const configuration = useConfiguration();
   const { data, isLoading, setQueryParams } = useGetScatterData(
     node,
     dateRange,
     requestServiceName,
-    isLlmNode,
+    isLlmNode ? configuration?.llmNodeApiPath : undefined,
   );
   const setScatterData = useSetAtom(scatterDataAtom);
 

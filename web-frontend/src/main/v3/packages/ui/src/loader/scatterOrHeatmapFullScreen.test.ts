@@ -60,7 +60,7 @@ describe('scatterOrHeatmapFullScreenLoader', () => {
     expect(result.__isRedirect).toBe(true);
   });
 
-  // LLM 노드의 확대 화면은 `nodeCategory=LLM`으로 llmStat API를 고른다. 날짜를 고치는
+  // LLM 노드의 확대 화면은 `nodeCategory=LLM`으로 LLM 노드의 API를 고른다. 날짜를 고치는
   // 리다이렉트가 그것을 떨어뜨리면 같은 노드를 SERVER API로 조회한다.
   test('keeps nodeCategory=LLM in the redirect destination', async () => {
     const invalidRange = 'from=2020-01-01-00-00-00&to=2023-11-10-15-00-00';

@@ -3,16 +3,9 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { queryFn } from './reactQueryHelper';
 import { convertParamsToQueryString } from '@pinpoint-fe/ui/src/utils';
 
-const getQueryString = (queryParams: Partial<HeatmapDrag.Parameters>, isLlmNode?: boolean) => {
+const getQueryString = (queryParams: Partial<HeatmapDrag.Parameters>) => {
   if (queryParams.application) {
-    // an LLM node is the destination of its calls: the llmStat API names it destinationId
-    const { application, agentId, ...params } = queryParams;
-    return (
-      '?' +
-      convertParamsToQueryString(
-        isLlmNode ? { ...params, destinationId: application, serverAddress: agentId } : queryParams,
-      )
-    );
+    return '?' + convertParamsToQueryString(queryParams);
   }
   return '';
 };
@@ -31,15 +24,18 @@ export interface UseGetHeatmapDragProps {
   dragInfo?: HeatmapDragInfo | null;
   /** 지정하면 dragInfo.x2 대신 쓴다(목록을 이어서 불러올 때 마지막 시각). */
   x2?: number;
-  /** application이 서버맵의 LLM 노드다. 그 호출을 llmStat API(`LLM_NODE_DRAG`)에서 읽는다. */
-  isLlmNode?: boolean;
+  /**
+   * application이 서버맵의 LLM 노드일 때, 그 호출을 읽을 API(configuration의 `llmNodeApiPath`).
+   * 그 아래 `/drag`가 `/heatmap/drag`와 같은 파라미터로 답한다.
+   */
+  llmNodeApiPath?: string;
 }
 
 export const useGetHeatmapDrag = ({
   application,
   dragInfo,
   x2,
-  isLlmNode,
+  llmNodeApiPath,
 }: UseGetHeatmapDragProps) => {
   const queryParams = {
     x1: dragInfo?.x1,
@@ -56,8 +52,8 @@ export const useGetHeatmapDrag = ({
           : true
         : undefined,
   };
-  const queryString = getQueryString(queryParams, isLlmNode);
-  const endpoint = isLlmNode ? END_POINTS.LLM_NODE_DRAG : END_POINTS.HEATMAP_DRAG;
+  const queryString = getQueryString(queryParams);
+  const endpoint = llmNodeApiPath ? `${llmNodeApiPath}/drag` : END_POINTS.HEATMAP_DRAG;
 
   return useSuspenseQuery<HeatmapDrag.Response | null>({
     queryKey: [endpoint, queryString],
