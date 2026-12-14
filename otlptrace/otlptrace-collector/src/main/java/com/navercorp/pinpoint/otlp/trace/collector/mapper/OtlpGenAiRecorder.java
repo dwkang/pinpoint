@@ -23,13 +23,12 @@ import com.navercorp.pinpoint.common.trace.attribute.AttributeValueArray;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueBoolean;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueDouble;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValueLong;
-import com.navercorp.pinpoint.common.trace.attribute.AttributeValueString;
 import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
 
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Records the GenAI (LLM call) semconv attributes of a span as the structured gen_ai.* annotations
@@ -142,7 +141,7 @@ public final class OtlpGenAiRecorder {
         recordString(sink, AnnotationKey.ERROR_TYPE, attributes, consumedKeys, OtlpTraceConstants.ATTRIBUTE_KEY_ERROR_TYPE);
     }
 
-    static boolean hasGenAiContext(Map<String, AttributeValue> attributes) {
+    private static boolean hasGenAiContext(Map<String, AttributeValue> attributes) {
         for (String key : attributes.keySet()) {
             if (key.startsWith(GEN_AI_KEY_PREFIX)) {
                 return true;
@@ -205,21 +204,13 @@ public final class OtlpGenAiRecorder {
 
     private static String finishReasons(Map<String, AttributeValue> attributes, Set<String> consumedKeys) {
         final String key = OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_FINISH_REASONS;
-        final AttributeValue value = attributes.get(key);
-        String reasons = null;
-        if (value instanceof AttributeValueArray array && !array.getArrayValue().isEmpty()) {
-            final StringJoiner joiner = new StringJoiner(",");
-            for (AttributeValue reason : array.getArrayValue()) {
-                joiner.add(String.valueOf(reason.getValue()));
-            }
-            reasons = joiner.toString();
-        } else if (value instanceof AttributeValueString string && !string.getStringValue().isEmpty()) {
-            reasons = string.getStringValue();
-        }
-        if (reasons != null) {
+        if (attributes.get(key) instanceof AttributeValueArray array && !array.getArrayValue().isEmpty()) {
             consumedKeys.add(key);
+            return array.getArrayValue().stream()
+                    .map(reason -> String.valueOf(reason.getValue()))
+                    .collect(Collectors.joining(","));
         }
-        return reasons;
+        return firstString(attributes, consumedKeys, key);
     }
 
     private static Double timeToFirstChunkSeconds(Map<String, AttributeValue> attributes, Set<String> consumedKeys) {
@@ -254,7 +245,10 @@ public final class OtlpGenAiRecorder {
         }
     }
 
-    private static String firstString(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String... keys) {
+    /**
+     * @param consumedKeys null when the key is only read
+     */
+    static String firstString(Map<String, AttributeValue> attributes, Set<String> consumedKeys, String... keys) {
         for (String key : keys) {
             final String value = AttributeUtils.getAttributeStringValue(attributes, key, null);
             if (value != null && !value.isEmpty()) {

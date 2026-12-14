@@ -19,7 +19,6 @@ package com.navercorp.pinpoint.otlp.trace.collector.mapper;
 import com.navercorp.pinpoint.common.trace.ServiceType;
 import com.navercorp.pinpoint.common.trace.attribute.AttributeValue;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
-import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
 import io.opentelemetry.proto.trace.v1.Span;
 import org.jspecify.annotations.Nullable;
 
@@ -108,12 +107,12 @@ public class OtlpGenAiTypeResolver {
         if (provider == null) {
             return null;
         }
-        final String operation = getString(attributes, OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME);
+        final String operation = OtlpGenAiRecorder.firstString(attributes, null, OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_OPERATION_NAME);
         if (operation != null) {
             return INFERENCE_OPERATIONS.contains(operation.toLowerCase(Locale.ROOT)) ? provider : null;
         }
-        if (getString(attributes, OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL) != null
-                || getString(attributes, OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL) != null) {
+        if (OtlpGenAiRecorder.firstString(attributes, null, OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_REQUEST_MODEL,
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_RESPONSE_MODEL) != null) {
             return provider;
         }
         return null;
@@ -133,7 +132,7 @@ public class OtlpGenAiTypeResolver {
      * provider — Claude Code reports no endpoint.
      */
     static String getDestinationId(Map<String, AttributeValue> attributes, String provider) {
-        final String serverAddress = getString(attributes, OtlpTraceConstants.ATTRIBUTE_KEY_SERVER_ADDRESS);
+        final String serverAddress = OtlpGenAiRecorder.firstString(attributes, null, OtlpTraceConstants.ATTRIBUTE_KEY_SERVER_ADDRESS);
         if (serverAddress != null) {
             return serverAddress;
         }
@@ -151,10 +150,5 @@ public class OtlpGenAiTypeResolver {
             return hostAndPort.substring(0, portStart);
         }
         return hostAndPort;
-    }
-
-    private static @Nullable String getString(Map<String, AttributeValue> attributes, String key) {
-        final String value = AttributeUtils.getAttributeStringValue(attributes, key, null);
-        return (value == null || value.isEmpty()) ? null : value;
     }
 }
