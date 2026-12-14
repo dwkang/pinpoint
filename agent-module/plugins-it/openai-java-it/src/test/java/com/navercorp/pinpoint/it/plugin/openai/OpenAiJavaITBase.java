@@ -16,6 +16,7 @@
 package com.navercorp.pinpoint.it.plugin.openai;
 
 import com.navercorp.pinpoint.bootstrap.plugin.test.ExpectedAnnotation;
+import com.navercorp.pinpoint.bootstrap.plugin.test.ExpectedTrace;
 import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifier;
 import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifierHolder;
 import com.openai.client.OpenAIClient;
@@ -199,7 +200,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", null, MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, MODEL,
                         annotation(FINISH_REASONS, "stop"),
                         annotation(INPUT_TOKENS, 210L),
                         annotation(OUTPUT_TOKENS, 37L))));
@@ -227,7 +228,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=false")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS, MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", null, MockOpenAiServer.STREAM_CHUNKS, MODEL,
                         annotation(FINISH_REASONS, "stop"))));
         verifier.verifyTraceCount(0);
     }
@@ -250,7 +251,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, MODEL)));
+                event(OPENAI_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", null, 2, MODEL)));
         verifier.verifyTraceCount(0);
     }
 
@@ -283,7 +284,7 @@ public abstract class OpenAiJavaITBase {
                 event(OPENAI, serviceMethod(SERVICE_IMPL, "createStreaming"), null, AZURE_HOST_AND_PORT, AZURE_HOST,
                         annotation(REQUEST_MODEL, AZURE_MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, include_usage=true")),
-                event(OPENAI_INTERNAL, STREAM_API, null, AZURE_HOST_AND_PORT, AZURE_HOST, streamCompletion("completed", MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, AZURE_MODEL,
+                event(OPENAI_INTERNAL, STREAM_API, null, AZURE_HOST_AND_PORT, AZURE_HOST, streamCompletion("completed", null, MockOpenAiServer.STREAM_CHUNKS_WITH_USAGE, AZURE_MODEL,
                         annotation(FINISH_REASONS, "stop"),
                         annotation(INPUT_TOKENS, 210L),
                         annotation(OUTPUT_TOKENS, 37L))));
@@ -316,20 +317,7 @@ public abstract class OpenAiJavaITBase {
                 event(ASYNC, ASYNC_INVOCATION),
                 event(OPENAI_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
-                        // the call, with the request model of the request event
-                        annotation(PROVIDER_NAME, PROVIDER),
-                        annotation(OPERATION_NAME, OPERATION),
-                        annotation(REQUEST_MODEL, MODEL),
-                        annotation(STATUS, "completed"),
-                        annotation(OPERATION_DURATION, anyAnnotationValue()),
-                        annotation(RESPONSE_MODEL, MODEL + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
-                        annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
-                        annotation(FINISH_REASONS, "tool_calls"),
-                        annotation(TOOL_CALLS, 2),
-                        annotation(INPUT_TOKENS, 321L),
-                        annotation(OUTPUT_TOKENS, 45L),
-                        annotation(CACHE_READ_TOKENS, 128L))));
+                asyncCompletion(MODEL)));
         verifier.verifyTraceCount(0);
     }
 
@@ -365,19 +353,7 @@ public abstract class OpenAiJavaITBase {
                 event(ASYNC, ASYNC_INVOCATION),
                 event(OPENAI_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
-                        annotation(PROVIDER_NAME, PROVIDER),
-                        annotation(OPERATION_NAME, OPERATION),
-                        annotation(REQUEST_MODEL, MockOpenAiServer.MODEL_RETRY_ONCE),
-                        annotation(STATUS, "completed"),
-                        annotation(OPERATION_DURATION, anyAnnotationValue()),
-                        annotation(RESPONSE_MODEL, MockOpenAiServer.MODEL_RETRY_ONCE + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
-                        annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
-                        annotation(FINISH_REASONS, "tool_calls"),
-                        annotation(TOOL_CALLS, 2),
-                        annotation(INPUT_TOKENS, 321L),
-                        annotation(OUTPUT_TOKENS, 45L),
-                        annotation(CACHE_READ_TOKENS, 128L))));
+                asyncCompletion(MockOpenAiServer.MODEL_RETRY_ONCE)));
         verifier.verifyTraceCount(0);
     }
 
@@ -434,14 +410,29 @@ public abstract class OpenAiJavaITBase {
     }
 
     /**
-     * Annotations of a stream completion event, in recording order: the call (with the request model of the request
-     * event), then the stream; {@code tail} follows the response id.
+     * The completion event of an async create that the mock answers with its ChatCompletion: the call, with the request
+     * model of the request event, then the response.
      */
-    private static ExpectedAnnotation[] streamCompletion(String status, int chunks, String model, ExpectedAnnotation... tail) {
-        return streamCompletion(status, null, chunks, model, tail);
+    private static ExpectedTrace asyncCompletion(String model) {
+        return event(OPENAI_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
+                annotation(PROVIDER_NAME, PROVIDER),
+                annotation(OPERATION_NAME, OPERATION),
+                annotation(REQUEST_MODEL, model),
+                annotation(STATUS, "completed"),
+                annotation(OPERATION_DURATION, anyAnnotationValue()),
+                annotation(RESPONSE_MODEL, model + MockOpenAiServer.RESPONSE_MODEL_SUFFIX),
+                annotation(RESPONSE_ID, MockOpenAiServer.COMPLETION_ID),
+                annotation(FINISH_REASONS, "tool_calls"),
+                annotation(TOOL_CALLS, 2),
+                annotation(INPUT_TOKENS, 321L),
+                annotation(OUTPUT_TOKENS, 45L),
+                annotation(CACHE_READ_TOKENS, 128L));
     }
 
     /**
+     * Annotations of a stream completion event, in recording order: the call (with the request model of the request
+     * event), then the stream; {@code tail} follows the response id.
+     *
      * @param error the exception that failed the stream, or null
      */
     private static ExpectedAnnotation[] streamCompletion(String status, Throwable error, int chunks, String model, ExpectedAnnotation... tail) {
@@ -470,7 +461,8 @@ public abstract class OpenAiJavaITBase {
     private static void assertStreamWrapper(Object streamResponse, boolean responseValidation) throws Exception {
         final Class<?> wrapperClass = streamResponse.getClass();
         assertEquals(STREAM_RESPONSE_MAP, wrapperClass.getName());
-        assertTrue(implementsInterface(wrapperClass, STREAM_STATE_ACCESSOR), "no " + STREAM_STATE_ACCESSOR + " on " + wrapperClass);
+        assertTrue(Arrays.stream(wrapperClass.getInterfaces()).map(Class::getName).anyMatch(STREAM_STATE_ACCESSOR::equals),
+                "no " + STREAM_STATE_ACCESSOR + " on " + wrapperClass);
 
         final Field thisMap = wrapperClass.getDeclaredField("$this_map");
         thisMap.setAccessible(true);
@@ -480,15 +472,6 @@ public abstract class OpenAiJavaITBase {
         } else {
             assertNotEquals(STREAM_RESPONSE_MAP, innerClassName);
         }
-    }
-
-    private static boolean implementsInterface(Class<?> clazz, String interfaceName) {
-        for (Class<?> each : clazz.getInterfaces()) {
-            if (each.getName().equals(interfaceName)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static Method serviceMethod(String className, String methodName) throws Exception {

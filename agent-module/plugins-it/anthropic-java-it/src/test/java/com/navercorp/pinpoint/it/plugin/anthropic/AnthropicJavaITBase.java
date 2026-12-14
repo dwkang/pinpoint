@@ -26,6 +26,7 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.Tool;
 import com.navercorp.pinpoint.bootstrap.plugin.test.ExpectedAnnotation;
+import com.navercorp.pinpoint.bootstrap.plugin.test.ExpectedTrace;
 import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifier;
 import com.navercorp.pinpoint.bootstrap.plugin.test.PluginTestVerifierHolder;
 import org.junit.jupiter.api.AfterAll;
@@ -203,7 +204,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", null, MockAnthropicServer.STREAM_EVENTS, true, MODEL,
                         annotation(FINISH_REASONS, "end_turn"),
                         // message_start: 210 input + 100 cache read; message_delta: 37 output
                         annotation(INPUT_TOKENS, 310L),
@@ -234,7 +235,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_STREAM_TOOL_USE),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", MockAnthropicServer.STREAM_TOOL_USE_EVENTS, true,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("completed", null, MockAnthropicServer.STREAM_TOOL_USE_EVENTS, true,
                         MockAnthropicServer.MODEL_STREAM_TOOL_USE,
                         annotation(FINISH_REASONS, "tool_use"),
                         annotation(TOOL_USE, 1),
@@ -264,7 +265,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, server.hostAndPort(), server.host(),
                         annotation(REQUEST_MODEL, MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", 2, false, MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, server.hostAndPort(), server.host(), streamCompletion("closed", null, 2, false, MODEL,
                         annotation(INPUT_TOKENS, 310L),
                         annotation(CACHE_READ_TOKENS, 100L))));
         verifier.verifyTraceCount(0);
@@ -298,7 +299,7 @@ public abstract class AnthropicJavaITBase {
                 event(ANTHROPIC, serviceMethod(SERVICE_IMPL, "createStreaming"), null, GATEWAY_HOST_AND_PORT, GATEWAY_HOST,
                         annotation(REQUEST_MODEL, GATEWAY_MODEL),
                         annotation(REQUEST_PARAMS, "stream=true, max_tokens=" + MAX_TOKENS)),
-                event(ANTHROPIC_INTERNAL, STREAM_API, null, GATEWAY_HOST_AND_PORT, GATEWAY_HOST, streamCompletion("completed", MockAnthropicServer.STREAM_EVENTS, true, GATEWAY_MODEL,
+                event(ANTHROPIC_INTERNAL, STREAM_API, null, GATEWAY_HOST_AND_PORT, GATEWAY_HOST, streamCompletion("completed", null, MockAnthropicServer.STREAM_EVENTS, true, GATEWAY_MODEL,
                         annotation(FINISH_REASONS, "end_turn"),
                         annotation(INPUT_TOKENS, 310L),
                         annotation(OUTPUT_TOKENS, 37L),
@@ -328,21 +329,7 @@ public abstract class AnthropicJavaITBase {
                 event(ASYNC, ASYNC_INVOCATION),
                 event(ANTHROPIC_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
-                        // the call, with the request model of the request event
-                        annotation(PROVIDER_NAME, PROVIDER),
-                        annotation(OPERATION_NAME, OPERATION),
-                        annotation(REQUEST_MODEL, MODEL),
-                        annotation(STATUS, "completed"),
-                        annotation(OPERATION_DURATION, anyAnnotationValue()),
-                        annotation(RESPONSE_MODEL, MODEL + MockAnthropicServer.RESPONSE_MODEL_SUFFIX),
-                        annotation(RESPONSE_ID, MockAnthropicServer.MESSAGE_ID),
-                        annotation(FINISH_REASONS, "tool_use"),
-                        annotation(TOOL_USE, 2),
-                        annotation(INPUT_TOKENS, 513L),
-                        annotation(OUTPUT_TOKENS, 45L),
-                        annotation(CACHE_READ_TOKENS, 128L),
-                        annotation(CACHE_WRITE_TOKENS, 64L))));
+                asyncCompletion(MODEL)));
         verifier.verifyTraceCount(0);
     }
 
@@ -374,20 +361,7 @@ public abstract class AnthropicJavaITBase {
                 event(ASYNC, ASYNC_INVOCATION),
                 event(ANTHROPIC_INTERNAL, httpClientExecuteAsync()),
                 event(ASYNC, ASYNC_INVOCATION),
-                event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
-                        annotation(PROVIDER_NAME, PROVIDER),
-                        annotation(OPERATION_NAME, OPERATION),
-                        annotation(REQUEST_MODEL, MockAnthropicServer.MODEL_RETRY_ONCE),
-                        annotation(STATUS, "completed"),
-                        annotation(OPERATION_DURATION, anyAnnotationValue()),
-                        annotation(RESPONSE_MODEL, MockAnthropicServer.MODEL_RETRY_ONCE + MockAnthropicServer.RESPONSE_MODEL_SUFFIX),
-                        annotation(RESPONSE_ID, MockAnthropicServer.MESSAGE_ID),
-                        annotation(FINISH_REASONS, "tool_use"),
-                        annotation(TOOL_USE, 2),
-                        annotation(INPUT_TOKENS, 513L),
-                        annotation(OUTPUT_TOKENS, 45L),
-                        annotation(CACHE_READ_TOKENS, 128L),
-                        annotation(CACHE_WRITE_TOKENS, 64L))));
+                asyncCompletion(MockAnthropicServer.MODEL_RETRY_ONCE)));
         verifier.verifyTraceCount(0);
     }
 
@@ -459,15 +433,31 @@ public abstract class AnthropicJavaITBase {
     }
 
     /**
-     * Annotations of a stream completion event, in recording order: the call (with the request model of the request
-     * event), then the stream; {@code tail} follows the response id.
-     * {@code firstToken}: whether a content_block_delta arrived, which sets the time to first chunk.
+     * The completion event of an async create that the mock answers with its Message: the call, with the request
+     * model of the request event, then the response.
      */
-    private static ExpectedAnnotation[] streamCompletion(String status, int events, boolean firstToken, String model, ExpectedAnnotation... tail) {
-        return streamCompletion(status, null, events, firstToken, model, tail);
+    private static ExpectedTrace asyncCompletion(String model) {
+        return event(ANTHROPIC_INTERNAL, ASYNC_RESULT_API, null, server.hostAndPort(), server.host(),
+                annotation(PROVIDER_NAME, PROVIDER),
+                annotation(OPERATION_NAME, OPERATION),
+                annotation(REQUEST_MODEL, model),
+                annotation(STATUS, "completed"),
+                annotation(OPERATION_DURATION, anyAnnotationValue()),
+                annotation(RESPONSE_MODEL, model + MockAnthropicServer.RESPONSE_MODEL_SUFFIX),
+                annotation(RESPONSE_ID, MockAnthropicServer.MESSAGE_ID),
+                annotation(FINISH_REASONS, "tool_use"),
+                annotation(TOOL_USE, 2),
+                annotation(INPUT_TOKENS, 513L),
+                annotation(OUTPUT_TOKENS, 45L),
+                annotation(CACHE_READ_TOKENS, 128L),
+                annotation(CACHE_WRITE_TOKENS, 64L));
     }
 
     /**
+     * Annotations of a stream completion event, in recording order: the call (with the request model of the request
+     * event), then the stream; {@code tail} follows the response id.
+     * {@code firstToken}: whether a content_block_delta arrived, which sets the time to first chunk.
+     *
      * @param error the exception that failed the stream, or null
      */
     private static ExpectedAnnotation[] streamCompletion(String status, Throwable error, int events, boolean firstToken, String model, ExpectedAnnotation... tail) {
@@ -498,7 +488,8 @@ public abstract class AnthropicJavaITBase {
     private static void assertStreamWrapper(Object streamResponse, boolean responseValidation) throws Exception {
         final Class<?> wrapperClass = streamResponse.getClass();
         assertEquals(STREAM_RESPONSE_MAP, wrapperClass.getName());
-        assertTrue(implementsInterface(wrapperClass, STREAM_STATE_ACCESSOR), "no " + STREAM_STATE_ACCESSOR + " on " + wrapperClass);
+        assertTrue(Arrays.stream(wrapperClass.getInterfaces()).map(Class::getName).anyMatch(STREAM_STATE_ACCESSOR::equals),
+                "no " + STREAM_STATE_ACCESSOR + " on " + wrapperClass);
 
         final Field thisMap = wrapperClass.getDeclaredField("$this_map");
         thisMap.setAccessible(true);
@@ -508,15 +499,6 @@ public abstract class AnthropicJavaITBase {
         } else {
             assertNotEquals(STREAM_RESPONSE_MAP, innerClassName);
         }
-    }
-
-    private static boolean implementsInterface(Class<?> clazz, String interfaceName) {
-        for (Class<?> each : clazz.getInterfaces()) {
-            if (each.getName().equals(interfaceName)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static Method serviceMethod(String className, String methodName) throws Exception {

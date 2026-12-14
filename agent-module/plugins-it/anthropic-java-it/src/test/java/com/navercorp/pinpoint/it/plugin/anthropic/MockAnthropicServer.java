@@ -16,13 +16,12 @@
 
 package com.navercorp.pinpoint.it.plugin.anthropic;
 
+import com.navercorp.pinpoint.common.util.IOUtils;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -31,9 +30,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -82,22 +78,18 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
     private static final Pattern STREAM = Pattern.compile("\"stream\"\\s*:\\s*true");
 
     private final HttpServer server;
-    private final ExecutorService executor;
     private final List<String> requestUris = new CopyOnWriteArrayList<>();
     private final List<String> requestHosts = new CopyOnWriteArrayList<>();
     private final AtomicBoolean retryOnceFailed = new AtomicBoolean();
 
-    private MockAnthropicServer(HttpServer server, ExecutorService executor) {
+    private MockAnthropicServer(HttpServer server) {
         this.server = server;
-        this.executor = executor;
     }
 
     public static MockAnthropicServer start() throws IOException {
         final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        final ExecutorService executor = Executors.newCachedThreadPool(new DaemonThreadFactory());
-        final MockAnthropicServer mock = new MockAnthropicServer(server, executor);
+        final MockAnthropicServer mock = new MockAnthropicServer(server);
         server.createContext("/", mock);
-        server.setExecutor(executor);
         server.start();
         return mock;
     }
@@ -135,13 +127,12 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
-        executor.shutdownNow();
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         try {
-            final String body = readBody(exchange.getRequestBody());
+            final String body = new String(IOUtils.toByteArray(exchange.getRequestBody()), StandardCharsets.UTF_8);
             requestUris.add(exchange.getRequestURI().toString());
             requestHosts.add(String.valueOf(exchange.getRequestHeaders().getFirst("Host")));
 
@@ -271,15 +262,6 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
         out.flush();
     }
 
-    private static String readBody(InputStream in) throws IOException {
-        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        final byte[] bytes = new byte[4096];
-        int read;
-        while ((read = in.read(bytes)) != -1) {
-            buffer.write(bytes, 0, read);
-        }
-        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
-    }
 
     private static String find(Pattern pattern, String text) {
         final Matcher matcher = pattern.matcher(text);
@@ -294,12 +276,4 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
         }
     }
 
-    private static final class DaemonThreadFactory implements ThreadFactory {
-        @Override
-        public Thread newThread(Runnable runnable) {
-            final Thread thread = new Thread(runnable, "mock-anthropic-server");
-            thread.setDaemon(true);
-            return thread;
-        }
-    }
 }
