@@ -20,20 +20,3 @@ export const isLlmNodeCategory = (nodeCategory?: string | null) =>
 /** `&nodeCategory=LLM` for the links of an LLM node, '' for the others */
 export const getNodeCategoryQueryString = (isLlmNode?: boolean) =>
   isLlmNode ? `&${NODE_CATEGORY_QUERY}=${GetServerMap.NodeCategory.LLM}` : '';
-
-/**
- * Whether the scatter and heatmap of the selected map target are hidden: they are shown for a SERVER node, and for
- * an LLM node when the llmStat API is there. Nothing selected yet (the root application) shows them.
- */
-export const shouldHideNodeCharts = (
-  target?: { nodeCategory?: string } | null,
-  showLlmStat?: boolean,
-) => {
-  if (!target) {
-    return false;
-  }
-  if (target.nodeCategory === GetServerMap.NodeCategory.SERVER) {
-    return false;
-  }
-  return !(isLlmNodeCategory(target.nodeCategory) && !!showLlmStat);
-};

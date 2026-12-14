@@ -43,7 +43,6 @@ import {
   getUnknownNodeBaseApplication,
   isLlmNodeCategory,
   isMergedMapTarget,
-  shouldHideNodeCharts,
 } from '@pinpoint-fe/ui/src/utils';
 import { cn } from '@pinpoint-fe/ui/src/lib';
 import { RxChevronRight } from 'react-icons/rx';
@@ -227,15 +226,18 @@ export const ServerMapChartsBoardFetcher = ({
     serverMapCurrentTarget?.type === 'edge' ||
     !!(currentTargetData as GetServerMap.NodeData)?.isAuthorized;
 
-  // SERVER 노드, 그리고 llmStat API가 있으면(`showLlmStat`) LLM 노드의 스캐터·히트맵을 그린다.
-  const shouldHideScatter = React.useCallback(() => {
-    return shouldHideNodeCharts(
-      currentTargetData as GetServerMap.NodeData | undefined,
-      configuration?.showLlmStat,
-    );
-  }, [currentTargetData, configuration?.showLlmStat]);
   // LLM 노드의 차트는 llmStat API로 조회한다
   const isLlmNode = isLlmNodeCategory((currentTargetData as GetServerMap.NodeData)?.nodeCategory);
+  // SERVER 노드, 그리고 llmStat API가 있으면(`showLlmStat`) LLM 노드의 스캐터·히트맵을 그린다.
+  // 아무것도 고르지 않았을 때(루트 application)도 그린다.
+  const shouldHideScatter = React.useCallback(() => {
+    return (
+      !!currentTargetData &&
+      (currentTargetData as GetServerMap.NodeData).nodeCategory !==
+        GetServerMap.NodeCategory.SERVER &&
+      !(isLlmNode && configuration?.showLlmStat)
+    );
+  }, [currentTargetData, isLlmNode, configuration?.showLlmStat]);
 
   const [timestamp, setTimestamp] = React.useState(data?.timestamp);
   React.useEffect(() => {
