@@ -22,9 +22,9 @@ import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
+import com.navercorp.pinpoint.plugin.anthropic.AnthropicAttributes;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicConstants;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicPluginConfig;
-import com.navercorp.pinpoint.plugin.anthropic.AnthropicRecording;
 
 /** MessageServiceImpl.create(MessageCreateParams, RequestOptions): Message */
 public class MessageCreateInterceptor extends SpanEventSimpleAroundInterceptorForPlugin {
@@ -49,18 +49,18 @@ public class MessageCreateInterceptor extends SpanEventSimpleAroundInterceptorFo
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC);
-        AnthropicRecording.recordRequest(recorder, target, args, false);
+        AnthropicAttributes.recordRequest(recorder, target, args, false);
     }
 
     @Override
     protected void doInAfterTrace(SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            AnthropicRecording.recordCall(recorder, false, AnthropicConstants.STATUS_ERROR, throwable);
+            AnthropicAttributes.recordCall(recorder, false, AnthropicConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
-        AnthropicRecording.recordCall(recorder, false, AnthropicConstants.STATUS_COMPLETED, null);
-        AnthropicRecording.recordResponse(recorder, result);
+        AnthropicAttributes.recordCall(recorder, false, AnthropicConstants.STATUS_COMPLETED, null);
+        AnthropicAttributes.recordResponse(recorder, result);
     }
 }

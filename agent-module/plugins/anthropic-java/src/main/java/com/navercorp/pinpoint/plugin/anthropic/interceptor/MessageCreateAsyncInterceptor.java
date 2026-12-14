@@ -23,11 +23,11 @@ import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScope;
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScopeInvocation;
+import com.navercorp.pinpoint.plugin.anthropic.AnthropicAttributes;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicCall;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicConstants;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicPluginConfig;
-import com.navercorp.pinpoint.plugin.anthropic.AnthropicRecording;
 import com.navercorp.pinpoint.plugin.anthropic.AsyncMessageCallback;
 
 import java.util.concurrent.CompletableFuture;
@@ -58,7 +58,7 @@ public class MessageCreateAsyncInterceptor extends SpanEventSimpleAroundIntercep
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC);
-        AnthropicRecording.recordRequest(recorder, target, args, false);
+        AnthropicAttributes.recordRequest(recorder, target, args, false);
         recorder.attachFrameObject(System.nanoTime());
         final InterceptorScopeInvocation invocation = currentInvocation();
         if (invocation != null) {
@@ -75,18 +75,18 @@ public class MessageCreateAsyncInterceptor extends SpanEventSimpleAroundIntercep
         final Object attachment = (invocation != null) ? invocation.removeAttachment() : null;
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            AnthropicRecording.recordCall(recorder, false, AnthropicConstants.STATUS_ERROR, throwable);
+            AnthropicAttributes.recordCall(recorder, false, AnthropicConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         if (!(result instanceof CompletableFuture)) {
             // The end of the call is not observed: it is recorded here, without its response.
-            AnthropicRecording.recordCall(recorder, false, null, null);
+            AnthropicAttributes.recordCall(recorder, false, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = (attachment instanceof AsyncContext) ? (AsyncContext) attachment : recorder.recordNextAsyncContext();
-        final AnthropicCall call = AnthropicRecording.newCall(target, args, false);
+        final AnthropicCall call = AnthropicAttributes.newCall(target, args, false);
         ((CompletableFuture<Object>) result).whenComplete(new AsyncMessageCallback(asyncContext, startNanos, markError, call));
     }
 

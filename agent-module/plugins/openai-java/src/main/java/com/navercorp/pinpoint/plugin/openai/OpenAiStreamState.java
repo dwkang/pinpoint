@@ -18,8 +18,6 @@ package com.navercorp.pinpoint.plugin.openai;
 
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
-import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
-import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.openai.models.chat.completions.ChatCompletionChunk;
 import com.openai.models.completions.CompletionUsage;
@@ -43,7 +41,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Completion therefore does not depend on the caller remembering to close the stream.
  */
 public class OpenAiStreamState {
-    private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiStreamState.class);
 
     private final AsyncContext asyncContext;
     private final long startNanos;
@@ -131,7 +128,7 @@ public class OpenAiStreamState {
                 }
             }
         } catch (Throwable th) {
-            debug("chunk.choices", th);
+            OpenAiAttributes.debug("chunk.choices", th);
         }
         // The usage of the request comes on a chunk of its own, without choices. Usage on a chunk that has choices may
         // be a running count (vLLM's continuous_usage_stats sends one on every chunk): kept, but it does not end the call.
@@ -143,7 +140,7 @@ public class OpenAiStreamState {
                 finalUsage = choices == 0;
             }
         } catch (Throwable th) {
-            debug("chunk.usage", th);
+            OpenAiAttributes.debug("chunk.usage", th);
         }
 
         if (finalUsage || (!includeUsage && finishedChoices >= expectedChoices)) {
@@ -198,12 +195,6 @@ public class OpenAiStreamState {
         OpenAiAttributes.recordUsage(recorder, usage);
         if (error != null) {
             recorder.recordException(markError, error);
-        }
-    }
-
-    private static void debug(String what, Throwable th) {
-        if (logger.isDebugEnabled()) {
-            logger.debug("Failed to extract {}: {}", what, th.toString());
         }
     }
 }

@@ -22,9 +22,9 @@ import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
+import com.navercorp.pinpoint.plugin.openai.OpenAiAttributes;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
-import com.navercorp.pinpoint.plugin.openai.OpenAiRecording;
 
 /** ChatCompletionServiceImpl.create(ChatCompletionCreateParams, RequestOptions): ChatCompletion */
 public class ChatCompletionCreateInterceptor extends SpanEventSimpleAroundInterceptorForPlugin {
@@ -49,18 +49,18 @@ public class ChatCompletionCreateInterceptor extends SpanEventSimpleAroundInterc
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(OpenAiConstants.OPENAI);
-        OpenAiRecording.recordRequest(recorder, target, args, false);
+        OpenAiAttributes.recordRequest(recorder, target, args, false);
     }
 
     @Override
     protected void doInAfterTrace(SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
+            OpenAiAttributes.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
-        OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_COMPLETED, null);
-        OpenAiRecording.recordResponse(recorder, result);
+        OpenAiAttributes.recordCall(recorder, false, OpenAiConstants.STATUS_COMPLETED, null);
+        OpenAiAttributes.recordResponse(recorder, result);
     }
 }

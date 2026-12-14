@@ -49,10 +49,4 @@ public class AnthropicAttributesTest {
         Assertions.assertNull(AnthropicAttributes.unionVariant("ThinkingConfigParam{some value}"));
         Assertions.assertNull(AnthropicAttributes.unionVariant("Wrapper{a b=c}"));
     }
-
-    @Test
-    public void toMillis() {
-        Assertions.assertEquals(12L, AnthropicAttributes.toMillis(12_345_678L));
-        Assertions.assertEquals(0L, AnthropicAttributes.toMillis(-5L));
-    }
 }

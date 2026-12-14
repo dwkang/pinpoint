@@ -23,10 +23,10 @@ import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
+import com.navercorp.pinpoint.plugin.openai.OpenAiAttributes;
 import com.navercorp.pinpoint.plugin.openai.OpenAiCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
-import com.navercorp.pinpoint.plugin.openai.OpenAiRecording;
 import com.navercorp.pinpoint.plugin.openai.OpenAiStreamState;
 import com.navercorp.pinpoint.plugin.openai.OpenAiStreamStateAccessor;
 
@@ -59,7 +59,7 @@ public class ChatCompletionCreateStreamingInterceptor extends SpanEventSimpleAro
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(OpenAiConstants.OPENAI);
-        OpenAiRecording.recordRequest(recorder, target, args, true);
+        OpenAiAttributes.recordRequest(recorder, target, args, true);
         recorder.attachFrameObject(System.nanoTime());
     }
 
@@ -68,20 +68,20 @@ public class ChatCompletionCreateStreamingInterceptor extends SpanEventSimpleAro
         final Object startFrame = recorder.detachFrameObject();
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            OpenAiRecording.recordCall(recorder, true, OpenAiConstants.STATUS_ERROR, throwable);
+            OpenAiAttributes.recordCall(recorder, true, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         if (!(result instanceof OpenAiStreamStateAccessor)) {
             // The stream is not observed (profiler.openai.stream.enable=false weaves no accessor): the call is
             // recorded here, without its usage.
-            OpenAiRecording.recordCall(recorder, true, null, null);
+            OpenAiAttributes.recordCall(recorder, true, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
-        final OpenAiStreamState state = OpenAiRecording.newStreamState(asyncContext, startNanos, args, markError,
-                OpenAiRecording.newCall(target, args, true));
+        final OpenAiStreamState state = OpenAiAttributes.newStreamState(asyncContext, startNanos, args, markError,
+                OpenAiAttributes.newCall(target, args, true));
         ((OpenAiStreamStateAccessor) result)._$PINPOINT$_setOpenAiStreamState(state);
     }
 }

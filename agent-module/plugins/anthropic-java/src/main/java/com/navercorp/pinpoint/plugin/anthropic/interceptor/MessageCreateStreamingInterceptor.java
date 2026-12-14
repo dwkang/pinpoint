@@ -23,10 +23,10 @@ import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.bootstrap.context.TraceContext;
 import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterceptorForPlugin;
 import com.navercorp.pinpoint.bootstrap.util.ScopeUtils;
+import com.navercorp.pinpoint.plugin.anthropic.AnthropicAttributes;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicConstants;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicPluginConfig;
-import com.navercorp.pinpoint.plugin.anthropic.AnthropicRecording;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamState;
 import com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamStateAccessor;
 
@@ -59,7 +59,7 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC);
-        AnthropicRecording.recordRequest(recorder, target, args, true);
+        AnthropicAttributes.recordRequest(recorder, target, args, true);
         recorder.attachFrameObject(System.nanoTime());
     }
 
@@ -68,7 +68,7 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
         final Object startFrame = recorder.detachFrameObject();
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            AnthropicRecording.recordCall(recorder, true, AnthropicConstants.STATUS_ERROR, throwable);
+            AnthropicAttributes.recordCall(recorder, true, AnthropicConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
@@ -76,13 +76,13 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
         if (!(result instanceof AnthropicStreamStateAccessor)) {
             // The stream is not observed (profiler.anthropic.stream.enable=false weaves no accessor): the call is
             // recorded here, without its usage.
-            AnthropicRecording.recordCall(recorder, true, null, null);
+            AnthropicAttributes.recordCall(recorder, true, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = recorder.recordNextAsyncContext();
         final AnthropicStreamState state = new AnthropicStreamState(asyncContext, startNanos, markError,
-                AnthropicRecording.newCall(target, args, true));
+                AnthropicAttributes.newCall(target, args, true));
         ((AnthropicStreamStateAccessor) result)._$PINPOINT$_setAnthropicStreamState(state);
     }
 }

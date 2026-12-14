@@ -30,7 +30,9 @@ import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.common.plugin.util.HostAndPort;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
+import com.navercorp.pinpoint.common.util.ArrayArgumentUtils;
 
 import java.net.URI;
 import java.util.List;
@@ -38,7 +40,10 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Extracts span attributes from anthropic-java model objects.
+ * Extracts span attributes from anthropic-java model objects, and records them for the interceptors. A call is recorded
+ * on the span event that completes it, which carries gen_ai.provider.name: the request event of a synchronous call, of
+ * a call that throws or of a stream that is not observed, else the ANTHROPIC_INTERNAL event recorded when the stream or
+ * the async future ends.
  * <p>
  * anthropic-java accessors for required fields throw AnthropicInvalidDataException when the field is missing, so every
  * extraction is guarded: a broken field must never break the application call. Message content (prompts, completions)
@@ -48,7 +53,7 @@ import java.util.function.Consumer;
  * except {@code ClientOptions.baseUrl()}, which appeared in 2.2.0, and {@code MessageCreateParams.temperature()/topP()/
  * topK()}, which 3.0.0 removed. Both are called behind a flag that the first NoSuchMethodError sets.
  */
-final class AnthropicAttributes {
+public final class AnthropicAttributes {
     private static final PluginLogger logger = PluginLogManager.getLogger(AnthropicAttributes.class);
 
     static final long UNKNOWN_TOKENS = -1L;
@@ -64,8 +69,8 @@ final class AnthropicAttributes {
     private AnthropicAttributes() {
     }
 
-    static Object firstArg(Object[] args) {
-        return (args != null && args.length > 0) ? args[0] : null;
+    private static MessageCreateParams params(Object[] args) {
+        return ArrayArgumentUtils.getArgument(args, 0, MessageCreateParams.class);
     }
 
     /**
@@ -78,7 +83,7 @@ final class AnthropicAttributes {
         if (baseUri == null) {
             return;
         }
-        recorder.recordEndPoint(endPoint(baseUri));
+        recorder.recordEndPoint(HostAndPort.toHostAndPortString(baseUri.getHost(), baseUri.getPort()));
         recorder.recordDestinationId(baseUri.getHost());
     }
 
@@ -105,11 +110,6 @@ final class AnthropicAttributes {
             debug("baseUrl", th);
             return null;
         }
-    }
-
-    private static String endPoint(URI uri) {
-        final int port = uri.getPort();
-        return port > 0 ? uri.getHost() + ":" + port : uri.getHost();
     }
 
     /**
@@ -147,23 +147,20 @@ final class AnthropicAttributes {
         return backend == null ? null : backend.baseUrl();
     }
 
-    static void recordRequest(SpanEventRecorder recorder, Object paramsObject, boolean stream) {
-        if (!(paramsObject instanceof MessageCreateParams)) {
+    /**
+     * Records the destination and the request on the request event of a call.
+     */
+    public static void recordRequest(SpanEventRecorder recorder, Object target, Object[] args, boolean stream) {
+        recordDestination(recorder, baseUri(target));
+        final MessageCreateParams params = params(args);
+        if (params == null) {
             return;
         }
-        final MessageCreateParams params = (MessageCreateParams) paramsObject;
         final String model = requestModel(params);
         if (model != null) {
             recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, model);
         }
         recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_PARAMS, requestParams(params, stream));
-    }
-
-    static String requestModel(Object paramsObject) {
-        if (!(paramsObject instanceof MessageCreateParams)) {
-            return null;
-        }
-        return requestModel((MessageCreateParams) paramsObject);
     }
 
     private static String requestModel(MessageCreateParams params) {
@@ -284,7 +281,7 @@ final class AnthropicAttributes {
         }
     }
 
-    static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
+    public static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
         if (!(resultObject instanceof Message)) {
             return;
         }
@@ -353,6 +350,25 @@ final class AnthropicAttributes {
     }
 
     /**
+     * The request half of a call that the completion event records: see {@link AnthropicCall}.
+     */
+    public static AnthropicCall newCall(Object target, Object[] args, boolean stream) {
+        final MessageCreateParams params = params(args);
+        return new AnthropicCall(params == null ? null : requestModel(params), baseUri(target), stream);
+    }
+
+    /**
+     * Records the call on its request event, when that event completes it. The request model is already there.
+     *
+     * @param status {@link AnthropicConstants#STATUS_COMPLETED} or {@link AnthropicConstants#STATUS_ERROR}; null when the
+     *               end of the call is not observed (a stream that is not tracked)
+     * @param error  the exception that failed the call, or null
+     */
+    public static void recordCall(SpanEventRecorder recorder, boolean stream, String status, Throwable error) {
+        recordCall(recorder, null, stream, status, error);
+    }
+
+    /**
      * Records what the call is and how it ended, on the span event that completes it. gen_ai.provider.name is recorded
      * once per call and marks that event; the response and its usage follow.
      *
@@ -404,15 +420,11 @@ final class AnthropicAttributes {
         }
     }
 
-    static long toMillis(long nanos) {
-        return Math.max(0L, nanos / 1_000_000L);
-    }
-
     /**
      * Seconds, as the gen_ai.* durations are, to the millisecond.
      */
     static double toSeconds(long nanos) {
-        return toMillis(nanos) / 1000d;
+        return Math.max(0L, nanos / 1_000_000L) / 1000d;
     }
 
     static void debug(String what, Throwable th) {

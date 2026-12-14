@@ -24,11 +24,11 @@ import com.navercorp.pinpoint.bootstrap.interceptor.SpanEventSimpleAroundInterce
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScope;
 import com.navercorp.pinpoint.bootstrap.interceptor.scope.InterceptorScopeInvocation;
 import com.navercorp.pinpoint.plugin.openai.AsyncChatCompletionCallback;
+import com.navercorp.pinpoint.plugin.openai.OpenAiAttributes;
 import com.navercorp.pinpoint.plugin.openai.OpenAiCall;
 import com.navercorp.pinpoint.plugin.openai.OpenAiCompletionMethodDescriptor;
 import com.navercorp.pinpoint.plugin.openai.OpenAiConstants;
 import com.navercorp.pinpoint.plugin.openai.OpenAiPluginConfig;
-import com.navercorp.pinpoint.plugin.openai.OpenAiRecording;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -58,7 +58,7 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
     @Override
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(OpenAiConstants.OPENAI);
-        OpenAiRecording.recordRequest(recorder, target, args, false);
+        OpenAiAttributes.recordRequest(recorder, target, args, false);
         recorder.attachFrameObject(System.nanoTime());
         final InterceptorScopeInvocation invocation = currentInvocation();
         if (invocation != null) {
@@ -75,18 +75,18 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
         final Object attachment = (invocation != null) ? invocation.removeAttachment() : null;
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
-            OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
+            OpenAiAttributes.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
             recorder.recordException(markError, throwable);
             return;
         }
         if (!(result instanceof CompletableFuture)) {
             // The end of the call is not observed: it is recorded here, without its response.
-            OpenAiRecording.recordCall(recorder, false, null, null);
+            OpenAiAttributes.recordCall(recorder, false, null, null);
             return;
         }
         final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
         final AsyncContext asyncContext = (attachment instanceof AsyncContext) ? (AsyncContext) attachment : recorder.recordNextAsyncContext();
-        final OpenAiCall call = OpenAiRecording.newCall(target, args, false);
+        final OpenAiCall call = OpenAiAttributes.newCall(target, args, false);
         ((CompletableFuture<Object>) result).whenComplete(new AsyncChatCompletionCallback(asyncContext, startNanos, markError, call));
     }
 

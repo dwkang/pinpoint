@@ -20,7 +20,9 @@ import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.common.plugin.util.HostAndPort;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
+import com.navercorp.pinpoint.common.util.ArrayArgumentUtils;
 import com.openai.core.ClientOptions;
 import com.openai.models.ChatModel;
 import com.openai.models.chat.completions.ChatCompletion;
@@ -35,21 +37,24 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Extracts span attributes from openai-java model objects.
+ * Extracts span attributes from openai-java model objects, and records them for the interceptors. A call is recorded
+ * on the span event that completes it, which carries gen_ai.provider.name: the request event of a synchronous call, of
+ * a call that throws or of a stream that is not observed, else the OPENAI_INTERNAL event recorded when the stream or
+ * the async future ends.
  * <p>
  * openai-java accessors for required fields throw OpenAIInvalidDataException when the field is
  * missing, so every extraction is guarded: a broken field must never break the application call.
  * Message content (prompts, completions) is deliberately not captured.
  */
-final class OpenAiAttributes {
+public final class OpenAiAttributes {
     private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiAttributes.class);
     private static final int MAX_EXPECTED_CHOICES = 128;
 
     private OpenAiAttributes() {
     }
 
-    static Object firstArg(Object[] args) {
-        return (args != null && args.length > 0) ? args[0] : null;
+    private static ChatCompletionCreateParams params(Object[] args) {
+        return ArrayArgumentUtils.getArgument(args, 0, ChatCompletionCreateParams.class);
     }
 
     /**
@@ -62,7 +67,7 @@ final class OpenAiAttributes {
         if (baseUri == null) {
             return;
         }
-        recorder.recordEndPoint(endPoint(baseUri));
+        recorder.recordEndPoint(HostAndPort.toHostAndPortString(baseUri.getHost(), baseUri.getPort()));
         recorder.recordDestinationId(baseUri.getHost());
     }
 
@@ -86,16 +91,15 @@ final class OpenAiAttributes {
         }
     }
 
-    private static String endPoint(URI uri) {
-        final int port = uri.getPort();
-        return port > 0 ? uri.getHost() + ":" + port : uri.getHost();
-    }
-
-    static void recordRequest(SpanEventRecorder recorder, Object paramsObject, boolean stream) {
-        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+    /**
+     * Records the destination and the request on the request event of a call.
+     */
+    public static void recordRequest(SpanEventRecorder recorder, Object target, Object[] args, boolean stream) {
+        recordDestination(recorder, baseUri(target));
+        final ChatCompletionCreateParams params = params(args);
+        if (params == null) {
             return;
         }
-        final ChatCompletionCreateParams params = (ChatCompletionCreateParams) paramsObject;
         final String model = requestModel(params);
         if (model != null) {
             recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, model);
@@ -104,13 +108,6 @@ final class OpenAiAttributes {
         if (requestParams != null) {
             recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_PARAMS, requestParams);
         }
-    }
-
-    static String requestModel(Object paramsObject) {
-        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
-            return null;
-        }
-        return requestModel((ChatCompletionCreateParams) paramsObject);
     }
 
     private static String requestModel(ChatCompletionCreateParams params) {
@@ -164,12 +161,12 @@ final class OpenAiAttributes {
         }
     }
 
-    static boolean includeUsage(Object paramsObject) {
-        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+    private static boolean includeUsage(ChatCompletionCreateParams params) {
+        if (params == null) {
             return false;
         }
         try {
-            final Optional<ChatCompletionStreamOptions> options = ((ChatCompletionCreateParams) paramsObject).streamOptions();
+            final Optional<ChatCompletionStreamOptions> options = params.streamOptions();
             if (!options.isPresent()) {
                 return false;
             }
@@ -181,12 +178,12 @@ final class OpenAiAttributes {
         }
     }
 
-    static int expectedChoices(Object paramsObject) {
-        if (!(paramsObject instanceof ChatCompletionCreateParams)) {
+    private static int expectedChoices(ChatCompletionCreateParams params) {
+        if (params == null) {
             return 1;
         }
         try {
-            final Optional<Long> n = ((ChatCompletionCreateParams) paramsObject).n();
+            final Optional<Long> n = params.n();
             if (!n.isPresent()) {
                 return 1;
             }
@@ -197,7 +194,7 @@ final class OpenAiAttributes {
         }
     }
 
-    static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
+    public static void recordResponse(SpanEventRecorder recorder, Object resultObject) {
         if (!(resultObject instanceof ChatCompletion)) {
             return;
         }
@@ -266,6 +263,31 @@ final class OpenAiAttributes {
         } catch (Throwable th) {
             debug("usage.cached", th);
         }
+    }
+
+    /**
+     * The request half of a call that the completion event records: see {@link OpenAiCall}.
+     */
+    public static OpenAiCall newCall(Object target, Object[] args, boolean stream) {
+        final ChatCompletionCreateParams params = params(args);
+        return new OpenAiCall(params == null ? null : requestModel(params), baseUri(target), stream);
+    }
+
+    public static OpenAiStreamState newStreamState(AsyncContext asyncContext, long startNanos, Object[] args, boolean markError,
+                                                   OpenAiCall call) {
+        final ChatCompletionCreateParams params = params(args);
+        return new OpenAiStreamState(asyncContext, startNanos, includeUsage(params), expectedChoices(params), markError, call);
+    }
+
+    /**
+     * Records the call on its request event, when that event completes it. The request model is already there.
+     *
+     * @param status {@link OpenAiConstants#STATUS_COMPLETED} or {@link OpenAiConstants#STATUS_ERROR}; null when the
+     *               end of the call is not observed (a stream that is not tracked)
+     * @param error  the exception that failed the call, or null
+     */
+    public static void recordCall(SpanEventRecorder recorder, boolean stream, String status, Throwable error) {
+        recordCall(recorder, null, stream, status, error);
     }
 
     /**
@@ -341,18 +363,14 @@ final class OpenAiAttributes {
         }
     }
 
-    static long toMillis(long nanos) {
-        return Math.max(0L, nanos / 1_000_000L);
-    }
-
     /**
      * Seconds, as the gen_ai.* durations are, to the millisecond.
      */
     static double toSeconds(long nanos) {
-        return toMillis(nanos) / 1000d;
+        return Math.max(0L, nanos / 1_000_000L) / 1000d;
     }
 
-    private static void debug(String what, Throwable th) {
+    static void debug(String what, Throwable th) {
         if (logger.isDebugEnabled()) {
             logger.debug("Failed to extract {}: {}", what, th.toString());
         }
