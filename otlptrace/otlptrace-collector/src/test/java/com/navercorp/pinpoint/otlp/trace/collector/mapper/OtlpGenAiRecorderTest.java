@@ -195,10 +195,13 @@ class OtlpGenAiRecorderTest {
     void tokens_preRenameSemconvLadder() {
         record(Map.of(
                 OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_PROMPT_TOKENS, AttributeValue.of(70L),
-                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_COMPLETION_TOKENS, AttributeValue.of(30L)));
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_COMPLETION_TOKENS, AttributeValue.of(30L),
+                OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS, AttributeValue.of(20L)));
 
         assertThat(value(AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS)).isEqualTo(70L);
         assertThat(value(AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS)).isEqualTo(30L);
+        assertThat(value(AnnotationKey.GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS)).isEqualTo(20L);
+        assertThat(consumedKeys).contains(OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS);
     }
 
     @Test

@@ -145,7 +145,8 @@ public class OtlpTraceConstants {
     // prompt_tokens/completion_tokens, and Claude Code emits bare nonstandard keys
     // (input_tokens/output_tokens/cache_read_tokens/cache_creation_tokens). The GenAI semconv
     // (semantic-conventions-genai, Development) names the cache pair
-    // gen_ai.usage.cache_read.input_tokens / gen_ai.usage.cache_write.input_tokens.
+    // gen_ai.usage.cache_read.input_tokens / gen_ai.usage.cache_write.input_tokens; the semconv
+    // registry it moved from named the write gen_ai.usage.cache_creation.input_tokens.
     // Only the key actually consumed is filtered from the raw attributes — non-promoted variants
     // survive.
     public static final String ATTRIBUTE_KEY_GEN_AI_PROVIDER_NAME = "gen_ai.provider.name";
@@ -166,6 +167,7 @@ public class OtlpTraceConstants {
     // cached tokens — OtlpGenAiRecorder normalizes the input tokens to the semconv meaning.
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS = "gen_ai.usage.cache_read.input_tokens";
     public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS = "gen_ai.usage.cache_write.input_tokens";
+    public static final String ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS = "gen_ai.usage.cache_creation.input_tokens";
     public static final String ATTRIBUTE_KEY_CACHE_READ_TOKENS = "cache_read_tokens";
     public static final String ATTRIBUTE_KEY_CACHE_CREATION_TOKENS = "cache_creation_tokens";
     // string[], one reason per choice.

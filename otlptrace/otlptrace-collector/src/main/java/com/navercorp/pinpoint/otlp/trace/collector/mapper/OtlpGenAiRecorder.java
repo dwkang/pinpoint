@@ -42,7 +42,8 @@ import java.util.stream.Collectors;
  *   <li>413 gen_ai.operation.name, 421 gen_ai.request.model, 422 gen_ai.response.model: as is.</li>
  *   <li>414 gen_ai.request.stream: the request's boolean streaming flag.</li>
  *   <li>423 / 424 / 415 / 416 tokens (Long): the current semconv key, then the pre-rename semconv key
- *       ({@code prompt_tokens} / {@code completion_tokens}), then the bare key of Claude Code
+ *       ({@code prompt_tokens} / {@code completion_tokens}; for 416 {@code cache_creation.input_tokens}),
+ *       then the bare key of Claude Code
  *       ({@code input_tokens} / {@code output_tokens} / {@code cache_read_tokens} /
  *       {@code cache_creation_tokens}). 423 follows the semconv meaning, input tokens including
  *       the cached ones: a bare {@code input_tokens} excludes them (Anthropic API semantics), so
@@ -88,6 +89,10 @@ public final class OtlpGenAiRecorder {
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_OUTPUT_TOKENS,
             OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_COMPLETION_TOKENS,
     };
+    private static final String[] CACHE_WRITE_SEMCONV_KEYS = {
+            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
+            OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+    };
 
     private static final long ABSENT = -1;
 
@@ -122,8 +127,7 @@ public final class OtlpGenAiRecorder {
         final Token cacheRead = resolveToken(attributes, consumedKeys,
                 new String[]{OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS},
                 OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_READ_TOKENS);
-        final Token cacheWrite = resolveToken(attributes, consumedKeys,
-                new String[]{OtlpTraceConstants.ATTRIBUTE_KEY_GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS},
+        final Token cacheWrite = resolveToken(attributes, consumedKeys, CACHE_WRITE_SEMCONV_KEYS,
                 OtlpTraceConstants.ATTRIBUTE_KEY_CACHE_CREATION_TOKENS);
         recordLong(sink, AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS, normalizeInput(input, cacheRead, cacheWrite));
         recordLong(sink, AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS, output.value());
