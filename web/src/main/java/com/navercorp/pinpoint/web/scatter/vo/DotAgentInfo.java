@@ -33,10 +33,6 @@ public class DotAgentInfo {
         this(dot.getAgentId(), dot.getTransactionId().toString(), 0, dot.getServerAddress());
     }
 
-    public DotAgentInfo(String agentId, String transactionAgentId, long transactionAgentStartTime) {
-        this(agentId, transactionAgentId, transactionAgentStartTime, null);
-    }
-
     private DotAgentInfo(String agentId, String transactionAgentId, long transactionAgentStartTime, @Nullable String serverAddress) {
         this.agentId = agentId;
         this.transactionAgentId = transactionAgentId;
