@@ -99,12 +99,10 @@ public class BridgeInterceptorInterceptMethodInterceptor implements AroundInterc
         try {
             final TraceId nextId = trace.getTraceId().getNextTraceId();
             recorder.recordNextSpanId(nextId.getSpanId());
-            if (ScopeUtils.isClientDestinationScope(trace)) {
-                // The caller records the destination, e.g. an LLM SDK. Keep the event out of the server map.
-                recorder.recordServiceType(OkHttpConstants.OK_HTTP_CLIENT_INTERNAL);
-            } else {
-                recorder.recordServiceType(OkHttpConstants.OK_HTTP_CLIENT);
-            }
+            // Inside the client destination scope the caller, e.g. an LLM SDK, records the destination: keep the event
+            // out of the server map.
+            recorder.recordServiceType(ScopeUtils.isClientDestinationScope(trace)
+                    ? OkHttpConstants.OK_HTTP_CLIENT_INTERNAL : OkHttpConstants.OK_HTTP_CLIENT);
 
             final InterceptorScopeInvocation invocation = interceptorScope.getCurrentInvocation();
             if (invocation != null) {
