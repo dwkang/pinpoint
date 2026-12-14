@@ -29,7 +29,6 @@ import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -60,9 +59,6 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
     static final String COMPLETION_ID = "chatcmpl-it-sync";
     static final String STREAM_ID = "chatcmpl-it-stream";
 
-    static final int STREAM_CHUNKS = 4;
-    static final int STREAM_CHUNKS_WITH_USAGE = 5;
-
     /** Long enough for the async client to return its future before the response arrives. */
     private static final long RESPONSE_DELAY_MILLIS = 100;
     private static final long FIRST_CHUNK_DELAY_MILLIS = 30;
@@ -75,8 +71,6 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
 
     private final HttpServer server;
     private final ExecutorService executor;
-    private final List<String> requestUris = new CopyOnWriteArrayList<>();
-    private final List<String> requestHosts = new CopyOnWriteArrayList<>();
 
     private MockOpenAiServer(HttpServer server, ExecutorService executor) {
         this.server = server;
@@ -93,34 +87,9 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
         return mock;
     }
 
-    public String host() {
-        return server.getAddress().getAddress().getHostAddress();
-    }
-
-    public int port() {
-        return server.getAddress().getPort();
-    }
-
-    public String hostAndPort() {
-        return host() + ":" + port();
-    }
-
-    /** OpenAI-style base URL served by this server. */
-    public String baseUrl() {
-        return "http://" + hostAndPort() + "/v1";
-    }
-
     /** Routes a client's requests for any host to this server. */
     public Proxy proxy() {
         return new Proxy(Proxy.Type.HTTP, server.getAddress());
-    }
-
-    public List<String> requestUris() {
-        return requestUris;
-    }
-
-    public List<String> requestHosts() {
-        return requestHosts;
     }
 
     @Override
@@ -133,8 +102,6 @@ public class MockOpenAiServer implements HttpHandler, AutoCloseable {
     public void handle(HttpExchange exchange) throws IOException {
         try {
             final String body = readBody(exchange.getRequestBody());
-            requestUris.add(exchange.getRequestURI().toString());
-            requestHosts.add(String.valueOf(exchange.getRequestHeaders().getFirst("Host")));
 
             final String path = exchange.getRequestURI().getPath();
             if (!"POST".equals(exchange.getRequestMethod()) || path == null || !path.endsWith("/chat/completions")) {

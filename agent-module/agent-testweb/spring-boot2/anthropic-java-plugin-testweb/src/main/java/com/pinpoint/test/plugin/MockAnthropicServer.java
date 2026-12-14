@@ -30,7 +30,6 @@ import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -45,8 +44,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@link #MODEL_RATE_LIMITED}: HTTP 429 with an Anthropic error body (and {@code x-should-retry: false});</li>
  *   <li>{@code "stream":true}: Server-Sent Events. message_start (usage with cache reads), a text block of 2 deltas
- *   with a ping in between, message_delta (end_turn, output tokens only) and message_stop: {@link #STREAM_EVENTS}
- *   events, the ping not counted;</li>
+ *   with a ping in between, message_delta (end_turn, output tokens only) and message_stop;</li>
  *   <li>{@link #MODEL_STREAM_TOOL_USE} with {@code "stream":true}: a text block, then a tool_use block, and a
  *   message_delta that also carries the cumulative input and cache counts;</li>
  *   <li>{@link #MODEL_STREAM_ERROR} with {@code "stream":true}: 2 events, then an {@code error} event;</li>
@@ -65,11 +63,6 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
     static final String MESSAGE_ID = "msg_it_sync";
     static final String STREAM_ID = "msg_it_stream";
 
-    /** message_start, content_block_start, 2 content_block_delta, content_block_stop, message_delta, message_stop. */
-    static final int STREAM_EVENTS = 7;
-    /** message_start, 2 blocks of start/delta/stop, message_delta, message_stop. */
-    static final int STREAM_TOOL_USE_EVENTS = 9;
-
     /** Long enough for the async client to return its future before the response arrives. */
     private static final long RESPONSE_DELAY_MILLIS = 100;
     private static final long FIRST_EVENT_DELAY_MILLIS = 30;
@@ -80,8 +73,6 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
 
     private final HttpServer server;
     private final ExecutorService executor;
-    private final List<String> requestUris = new CopyOnWriteArrayList<>();
-    private final List<String> requestHosts = new CopyOnWriteArrayList<>();
 
     private MockAnthropicServer(HttpServer server, ExecutorService executor) {
         this.server = server;
@@ -98,34 +89,9 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
         return mock;
     }
 
-    public String host() {
-        return server.getAddress().getAddress().getHostAddress();
-    }
-
-    public int port() {
-        return server.getAddress().getPort();
-    }
-
-    public String hostAndPort() {
-        return host() + ":" + port();
-    }
-
-    /** Anthropic-style base URL served by this server: the SDK appends /v1/messages. */
-    public String baseUrl() {
-        return "http://" + hostAndPort();
-    }
-
     /** Routes a client's requests for any host to this server. */
     public Proxy proxy() {
         return new Proxy(Proxy.Type.HTTP, server.getAddress());
-    }
-
-    public List<String> requestUris() {
-        return requestUris;
-    }
-
-    public List<String> requestHosts() {
-        return requestHosts;
     }
 
     @Override
@@ -138,8 +104,6 @@ public class MockAnthropicServer implements HttpHandler, AutoCloseable {
     public void handle(HttpExchange exchange) throws IOException {
         try {
             final String body = readBody(exchange.getRequestBody());
-            requestUris.add(exchange.getRequestURI().toString());
-            requestHosts.add(String.valueOf(exchange.getRequestHeaders().getFirst("Host")));
 
             final String path = exchange.getRequestURI().getPath();
             if (!"POST".equals(exchange.getRequestMethod()) || path == null || !path.endsWith("/v1/messages")) {
