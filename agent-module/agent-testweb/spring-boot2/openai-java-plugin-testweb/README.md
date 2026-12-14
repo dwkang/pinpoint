@@ -47,7 +47,10 @@ The okhttp plugin still sends Pinpoint headers to the endpoint; add `-Dprofiler.
 
 Turn the mock off and set the base URLs and key, for example:
 ```
-$ OPENAI_MOCK=false OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_API_KEY=<key> \
+$ TESTWEB_OPENAI_MOCK=false TESTWEB_OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_API_KEY=<key> \
     ./mvnw -pl agent-module/agent-testweb/spring-boot2/openai-java-plugin-testweb spring-boot:start
 ```
-`OPENAI_AZURE_BASE_URL` sets the Azure client. The error endpoints rely on model names that only the mock knows.
+`TESTWEB_OPENAI_AZURE_BASE_URL` sets the Azure client. The error endpoints rely on model names that only the mock knows.
+
+The properties use a `testweb.openai` prefix, not `openai`: Spring would otherwise bind the SDK's own `OPENAI_BASE_URL`
+environment variable, often set for a proxy or an OpenAI-compatible server, to the mocked client's base URL.

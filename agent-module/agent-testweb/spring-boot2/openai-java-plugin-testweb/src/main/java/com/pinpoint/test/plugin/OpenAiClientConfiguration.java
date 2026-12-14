@@ -26,7 +26,7 @@ import java.io.IOException;
 /**
  * Two OpenAI clients: one for an OpenAI base URL, one for an Azure OpenAI resource URL with response validation.
  * <p>
- * With {@code openai.mock=true} (the default) both send every request to the embedded {@link MockOpenAiServer}
+ * With {@code testweb.openai.mock=true} (the default) both send every request to the embedded {@link MockOpenAiServer}
  * through an HTTP proxy: no API key is needed and nothing leaves the machine, while the base URL hosts still show up
  * as the OpenAI destinations in Pinpoint.
  */
@@ -40,17 +40,17 @@ public class OpenAiClientConfiguration {
 
     @Bean(destroyMethod = "close")
     public OpenAIClient openAiClient(MockOpenAiServer server,
-                                     @Value("${openai.mock:true}") boolean mock,
-                                     @Value("${openai.base-url}") String baseUrl,
-                                     @Value("${openai.api-key}") String apiKey) {
+                                     @Value("${testweb.openai.mock:true}") boolean mock,
+                                     @Value("${testweb.openai.base-url}") String baseUrl,
+                                     @Value("${testweb.openai.api-key}") String apiKey) {
         return builder(server, mock, baseUrl, apiKey).build();
     }
 
     @Bean(destroyMethod = "close")
     public OpenAIClient azureOpenAiClient(MockOpenAiServer server,
-                                          @Value("${openai.mock:true}") boolean mock,
-                                          @Value("${openai.azure-base-url}") String baseUrl,
-                                          @Value("${openai.api-key}") String apiKey) {
+                                          @Value("${testweb.openai.mock:true}") boolean mock,
+                                          @Value("${testweb.openai.azure-base-url}") String baseUrl,
+                                          @Value("${testweb.openai.api-key}") String apiKey) {
         return builder(server, mock, baseUrl, apiKey).responseValidation(true).build();
     }
 
