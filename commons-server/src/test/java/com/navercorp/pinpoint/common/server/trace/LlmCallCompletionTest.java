@@ -180,7 +180,7 @@ class LlmCallCompletionTest {
     }
 
     @Test
-    void valuesAreReadAsTheLlmStatisticsReadThem() {
+    void durationsAndStatusAreNormalized() {
         // seconds rounded to the millisecond, negative times as 0, the status in upper case
         assertThat(LlmCallCompletion.read(newSpanEvent(0, 1,
                 annotation(AnnotationKey.GEN_AI_PROVIDER_NAME, "openai"),
