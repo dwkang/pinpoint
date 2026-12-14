@@ -27,6 +27,11 @@ export namespace GetScatter {
   }
 
   export interface Metadata {
-    [key: number]: [string, string, number];
+    [key: number]: [
+      agentId: string,
+      transactionAgentId: string,
+      startTime: number,
+      serverAddress?: string,
+    ];
   }
 }

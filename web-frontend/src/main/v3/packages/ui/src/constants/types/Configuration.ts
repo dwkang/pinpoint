@@ -13,6 +13,7 @@ export interface Configuration {
   showOtlpMetric: boolean;
   showInspector: boolean;
   showHeatmap: boolean;
+  llmNodeApiPath?: string;
   openSource: boolean;
   userId?: string;
   alarmChannelMemberCheck?: boolean;

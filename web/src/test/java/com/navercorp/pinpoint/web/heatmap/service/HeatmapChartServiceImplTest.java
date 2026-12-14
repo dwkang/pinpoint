@@ -75,6 +75,13 @@ class HeatmapChartServiceImplTest {
     }
 
     @Test
+    void singleElapsedBucketHasOneUpperBound() {
+        ElapsedTimeBucketInfo buckets = ElapsedTimeBucketInfo.of(0, 200);
+        assertEquals(List.of(200), buckets.bucketList());
+        assertEquals(200, buckets.findLargestMultipleBelow());
+    }
+
+    @Test
     public void getHeatmapDataFromAgentTable_agentLevel() {
         TimeWindow timeWindow = newTimeWindow();
         long slot = timeWindow.refineTimestamp(1788447600000L);
@@ -126,14 +133,13 @@ class HeatmapChartServiceImplTest {
     @Test
     public void calculateTimeInterval() {
 
-        assertEquals(200, heatmapChartService.calculateTimeInterval(0, 9000));
-        assertEquals(300, heatmapChartService.calculateTimeInterval(0, 15000));
-        assertEquals(200, heatmapChartService.calculateTimeInterval(10000, 15000));
-        assertEquals(6020, heatmapChartService.calculateTimeInterval(10000, 305000));
+        assertEquals(200, ElapsedTimeBucketInfo.of(0, 9000).timeInterval());
+        assertEquals(300, ElapsedTimeBucketInfo.of(0, 15000).timeInterval());
+        assertEquals(200, ElapsedTimeBucketInfo.of(10000, 15000).timeInterval());
+        assertEquals(6020, ElapsedTimeBucketInfo.of(10000, 305000).timeInterval());
 
         int min = 100;
         int max = 133333;
-//        int timeInterval = heatmapChartService.calculateTimeInterval(min, max);
         int timeInterval = 211;
 
         int yAxis = min;
@@ -156,7 +162,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(0, 10000);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(0, 10000);
         assertEquals(200, elapsedTimeBucketInfo.timeInterval());
         assertEquals(200, elapsedTimeBucketInfo.min());
         assertEquals(10000, elapsedTimeBucketInfo.max());
@@ -167,7 +173,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest2() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(133, 11234);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(133, 11234);
         assertEquals(226, elapsedTimeBucketInfo.timeInterval());
         assertEquals(133, elapsedTimeBucketInfo.min());
         assertEquals(11234, elapsedTimeBucketInfo.max());
@@ -178,7 +184,7 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest3() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(300, 10000);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(300, 10000);
         assertEquals(200, elapsedTimeBucketInfo.timeInterval());
         assertEquals(300, elapsedTimeBucketInfo.min());
         assertEquals(10000, elapsedTimeBucketInfo.max());
@@ -189,13 +195,23 @@ class HeatmapChartServiceImplTest {
 
     @Test
     public void createElapsedTimeBucketInfoTest4() {
-        ElapsedTimeBucketInfo elapsedTimeBucketInfo = heatmapChartService.createElapsedTimeBucketInfo(355, 54123);
+        ElapsedTimeBucketInfo elapsedTimeBucketInfo = ElapsedTimeBucketInfo.of(355, 54123);
         assertEquals(1097, elapsedTimeBucketInfo.timeInterval());
         assertEquals(355, elapsedTimeBucketInfo.min());
         assertEquals(54123, elapsedTimeBucketInfo.max());
         assertEquals(51, elapsedTimeBucketInfo.bucketList().size());
         List<Integer> bucketList = Arrays.asList(355, 1452, 2549, 3646, 4743, 5840, 6937, 8034, 9131, 10228, 11325, 12422, 13519, 14616, 15713, 16810, 17907, 19004, 20101, 21198, 22295, 23392, 24489, 25586, 26683, 27780, 28877, 29974, 31071, 32168, 33265, 34362, 35459, 36556, 37653, 38750, 39847, 40944, 42041, 43138, 44235, 45332, 46429, 47526, 48623, 49720, 50817, 51914, 53011, 54108, 54123);
         assertEquals(bucketList, elapsedTimeBucketInfo.bucketList());
+    }
+
+    @Test
+    void elapsedBucketsEndAtTheLargestInt() {
+        // an int bucket wrapped below the max here, and the list grew until the heap was full
+        ElapsedTimeBucketInfo buckets = ElapsedTimeBucketInfo.of(0, Integer.MAX_VALUE);
+        assertEquals(42949672, buckets.timeInterval());
+        assertEquals(51, buckets.bucketList().size());
+        assertEquals(2147483600, buckets.findLargestMultipleBelow());
+        assertEquals(Integer.MAX_VALUE, buckets.max());
     }
 
     @Test

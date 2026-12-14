@@ -8,19 +8,23 @@ import { queryFn } from './reactQueryHelper';
  * 단위로 갈린다. 화면의 service와 조회 대상의 service가 다를 때 넘긴다 — servicemap은 다른
  * service의 application도 함께 그리기 때문이다(`useServerMapTargetServiceName`). 넘기지 않으면
  * 기존대로 fetch 인터셉터가 경로/전역 선택값으로 결정한다.
+ * @param llmNodeApiPath applicationName이 서버맵의 LLM 노드일 때, 그 호출을 읽을 API(configuration의
+ * `llmNodeApiPath`). 그 아래 `/heatmap`이 `/heatmap/applicationData`와 같은 파라미터로 답한다.
  */
 export const useGetHeatmapAppData = (
   parameters: GetHeatmapAppData.Parameters,
   serviceName?: string,
+  llmNodeApiPath?: string,
 ) => {
   const queryString = `?${convertParamsToQueryString(parameters)}`;
+  const endpoint = llmNodeApiPath ? `${llmNodeApiPath}/heatmap` : END_POINTS.HEATMAP_APP_DATA;
   // 조회 대상이 정해지기 전에는 요청을 보내지 않는다. 이 API는 applicationName이 필수라
   // 없이 부르면 400("Required parameter 'applicationName' is not present.")이다.
   // queryString은 물음표 때문에 항상 truthy라 그것만으로는 막지 못한다. (이슈 #10587)
   const hasTarget = !!parameters.applicationName && !!parameters.serviceTypeName;
   const { data, isLoading, refetch, error } = useQuery<GetHeatmapAppData.Response>({
-    queryKey: [END_POINTS.HEATMAP_APP_DATA, parameters, serviceName],
-    queryFn: queryFn(`${END_POINTS.HEATMAP_APP_DATA}${queryString}`, { serviceName }),
+    queryKey: [endpoint, parameters, serviceName],
+    queryFn: queryFn(`${endpoint}${queryString}`, { serviceName }),
     enabled: hasTarget,
     // HeatmapFetcher renders a full inline error overlay for this failure — suppress the
     // redundant global error toast so the user sees a single error signal.

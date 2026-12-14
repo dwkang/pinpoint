@@ -34,7 +34,7 @@ import {
   serverMapChartTypeAtom,
 } from '@pinpoint-fe/ui/src/atoms';
 import { APP_SETTING_KEYS, ApplicationType, GetServerMap } from '@pinpoint-fe/ui/src/constants';
-import { getServerImagePath } from '@pinpoint-fe/ui/src/utils';
+import { getServerImagePath, isMergedMapTarget } from '@pinpoint-fe/ui/src/utils';
 import { cn } from '@pinpoint-fe/ui/src/lib';
 
 export interface RealtimeProps {
@@ -74,6 +74,9 @@ export const Realtime = ({ MapView = ServerMap, requiresApplication = true }: Re
    * 조회를 아예 시작하지 않아야 한다 — 정지 화면(`ServerMapChartBoard`)과 같은 처리다.
    */
   const isUnauthorizedTarget = currentTargetData?.isAuthorized === false;
+  // merged 묶음의 목록은 목록에서 멤버를 고른 뒤에도 남고(nodes/edges), 그 아래에 고른 멤버의 차트를
+  // 그린다. 묶음 자체에는 그릴 노드가 없다 → `isMergedMapTarget`
+  const isMergedGroup = isMergedMapTarget(serverMapCurrentTarget, currentTargetData);
 
   React.useEffect(() => {
     if (application) {
@@ -198,55 +201,60 @@ export const Realtime = ({ MapView = ServerMap, requiresApplication = true }: Re
             <div className="flex justify-center items-center w-full h-full text-muted-foreground">
               {t('SERVER_MAP.SELECT_NODE_FOR_CHART')}
             </div>
-          ) : serverMapCurrentTarget?.nodes || serverMapCurrentTarget?.edges ? (
-            <MergedServerSearchList
-              list={getClickedMergedNodeList(serverMapCurrentTarget)}
-              onClickItem={handleClickMergedItem}
-            />
-          ) : isUnauthorizedTarget ? (
-            <div className="flex justify-center pt-24 font-semibold text-status-fail">
-              {t('COMMON.DO_NOT_HAVE_PERMISSION')}
-            </div>
           ) : (
             <>
-              {(currentTargetData as GetServerMap.NodeData)?.instanceCount ? (
-                <div className="flex items-center h-12 py-2.5 px-4">
-                  <ChartTypeButtons />
-                  <InstanceCount className="ml-auto" nodeData={currentTargetData} />
+              {(serverMapCurrentTarget.nodes || serverMapCurrentTarget.edges) && (
+                <MergedServerSearchList
+                  list={getClickedMergedNodeList(serverMapCurrentTarget)}
+                  onClickItem={handleClickMergedItem}
+                />
+              )}
+              {isMergedGroup ? null : isUnauthorizedTarget ? (
+                <div className="flex justify-center pt-24 font-semibold text-status-fail">
+                  {t('COMMON.DO_NOT_HAVE_PERMISSION')}
                 </div>
-              ) : null}
-              {!shouldHideScatter() && isFocus && (
+              ) : (
                 <>
-                  <div
-                    className={cn('w-full p-5', {
-                      'aspect-[1.618] mb-12 ': chartType === 'scatter',
-                      'aspect-[1.4]': chartType === 'heatmap',
-                    })}
-                  >
-                    <div className="h-7">
-                      <ApdexScore
-                        shouldPoll={true}
-                        nodeData={currentTargetData || application}
-                        serviceName={targetServiceName}
-                      ></ApdexScore>
+                  {(currentTargetData as GetServerMap.NodeData)?.instanceCount ? (
+                    <div className="flex items-center h-12 py-2.5 px-4">
+                      <ChartTypeButtons />
+                      <InstanceCount className="ml-auto" nodeData={currentTargetData} />
                     </div>
-                    {chartType === 'scatter' ? (
-                      <ScatterChart
-                        node={serverMapCurrentTarget || (application as ApplicationType)}
-                        realtime={true}
-                        serviceName={targetServiceName}
-                      />
-                    ) : (
-                      // <div className="w-full pl-3 pt-5 pr-10 pb-8 aspect-[1.3]">
-                      <Heatmap
-                        nodeData={currentTargetData || (application as ApplicationType)}
-                        realtime={true}
-                        serviceName={targetServiceName}
-                      />
-                      // </div>
-                    )}
-                  </div>
-                  <Separator />
+                  ) : null}
+                  {!shouldHideScatter() && isFocus && (
+                    <>
+                      <div
+                        className={cn('w-full p-5', {
+                          'aspect-[1.618] mb-12 ': chartType === 'scatter',
+                          'aspect-[1.4]': chartType === 'heatmap',
+                        })}
+                      >
+                        <div className="h-7">
+                          <ApdexScore
+                            shouldPoll={true}
+                            nodeData={currentTargetData || application}
+                            serviceName={targetServiceName}
+                          ></ApdexScore>
+                        </div>
+                        {chartType === 'scatter' ? (
+                          <ScatterChart
+                            node={serverMapCurrentTarget || (application as ApplicationType)}
+                            realtime={true}
+                            serviceName={targetServiceName}
+                          />
+                        ) : (
+                          // <div className="w-full pl-3 pt-5 pr-10 pb-8 aspect-[1.3]">
+                          <Heatmap
+                            nodeData={currentTargetData || (application as ApplicationType)}
+                            realtime={true}
+                            serviceName={targetServiceName}
+                          />
+                          // </div>
+                        )}
+                      </div>
+                      <Separator />
+                    </>
+                  )}
                 </>
               )}
             </>

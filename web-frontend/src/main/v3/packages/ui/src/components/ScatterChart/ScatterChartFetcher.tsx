@@ -3,17 +3,19 @@ import { SCATTER_DATA_TOTAL_KEY, BASE_PATH } from '@pinpoint-fe/ui/src/constants
 import { CurrentTarget } from '@pinpoint-fe/ui/src/atoms';
 import {
   convertParamsToQueryString,
+  getNodeCategoryQueryString,
   getScatterFullScreenPath,
   getTransactionListPath,
   getTransactionListQueryString,
 } from '@pinpoint-fe/ui/src/utils';
 import {
+  useConfiguration,
   useGetScatterData,
   useServerMapSearchParameters,
   useRequestService,
 } from '@pinpoint-fe/ui/src/hooks';
 import { scatterDataAtom } from '@pinpoint-fe/ui/src/atoms';
-import { useAtom } from 'jotai';
+import { useSetAtom } from 'jotai';
 import { ScatterChartCore, ScatterChartCoreProps, ScatterChartHandle } from './core';
 import { useStoragedAxisY } from './core/useStoragedAxisY';
 
@@ -26,6 +28,11 @@ export interface ScatterChartFetcherProps {
    * 고른 경우). 넘기지 않으면 화면의 service로 조회한다.
    */
   serviceName?: string;
+  /**
+   * 서버맵의 LLM 노드다. configuration의 `llmNodeApiPath`로 조회하고, 여는 화면에 `nodeCategory=LLM`을
+   * 싣는다.
+   */
+  isLlmNode?: boolean;
 }
 
 export const ScatterChartFetcher = ({
@@ -33,6 +40,7 @@ export const ScatterChartFetcher = ({
   agentId = SCATTER_DATA_TOTAL_KEY,
   toolbarOption,
   serviceName,
+  isLlmNode,
 }: ScatterChartFetcherProps) => {
   const scatterRef = React.useRef<ScatterChartHandle>(null);
   const { dateRange, searchParameters } = useServerMapSearchParameters();
@@ -45,12 +53,14 @@ export const ScatterChartFetcher = ({
   const [x, setX] = React.useState<[number, number]>([from, to]);
   const [y, setY] = useStoragedAxisY();
   const isScatterMounted = scatterRef.current?.isMounted();
+  const configuration = useConfiguration();
   const { data, isLoading, setQueryParams } = useGetScatterData(
     node,
     dateRange,
     requestServiceName,
+    isLlmNode ? configuration?.llmNodeApiPath : undefined,
   );
-  const [scatterData, setScatterData] = useAtom(scatterDataAtom);
+  const setScatterData = useSetAtom(scatterDataAtom);
 
   React.useEffect(() => {
     if (isScatterMounted) {
@@ -77,8 +87,8 @@ export const ScatterChartFetcher = ({
 
   React.useEffect(() => {
     if (!isLoading && data) {
-      setScatterData(data);
-      scatterRef?.current?.render(scatterData.curr[agentId] || []);
+      const points = setScatterData(data);
+      scatterRef.current?.render(points?.[agentId] || []);
     }
   }, [data, isLoading]);
 
@@ -110,7 +120,8 @@ export const ScatterChartFetcher = ({
               )}?${convertParamsToQueryString({
                 from: searchParameters.from,
                 to: searchParameters.to,
-              })}`,
+                agentId: agentId === SCATTER_DATA_TOTAL_KEY ? undefined : agentId,
+              })}${getNodeCategoryQueryString(isLlmNode)}`,
               '_blank',
             );
           },
@@ -127,7 +138,7 @@ export const ScatterChartFetcher = ({
             ...data,
             checkedLegends,
             agentId: agentId === SCATTER_DATA_TOTAL_KEY ? '' : agentId,
-          })}`,
+          })}${getNodeCategoryQueryString(isLlmNode)}`,
         );
       }}
     />

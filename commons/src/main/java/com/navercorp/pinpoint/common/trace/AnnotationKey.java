@@ -294,19 +294,17 @@ public interface AnnotationKey {
     // carries one, so a call-tree child row per span would be pure noise. The web surfaces it as
     // a dedicated Scope row (RecordFactory.getScope) that the frontend lifts into a row icon.
     AnnotationKey OPENTELEMETRY_SCOPE = AnnotationKeyFactory.of(408, "Scope");
-    // GenAI (LLM call) semconv promotion, attached by the otlptrace collector's OtlpGenAiRecorder.
-    // The model that served the call: gen_ai.response.model (the model that actually responded,
-    // which may differ from the requested alias) wins over gen_ai.request.model.
+    // GenAI (LLM call) summaries the otlptrace collector recorded before it recorded the structured keys below
+    // (412~417, 419~425) instead. Not recorded any more: kept so the traces stored with them still show them.
+    // The model that served the call: gen_ai.response.model, else gen_ai.request.model.
     AnnotationKey GEN_AI_MODEL = AnnotationKeyFactory.of(409, "gen_ai.model", VIEW_IN_RECORD_SET);
-    // Token usage summary composed from the gen_ai.usage.* attributes (bare nonstandard token
-    // keys as fallback), e.g. "in:1200 out:340 cache_r:5000 cache_w:0" — present parts only.
+    // Token usage summary, e.g. "in:1200 out:340 cache_r:5000 cache_w:0" — present parts only.
     AnnotationKey GEN_AI_USAGE = AnnotationKeyFactory.of(410, "gen_ai.usage", VIEW_IN_RECORD_SET);
-    // Time to first token, e.g. "2659 ms". Kept separate from GEN_AI_USAGE: usage is the token
-    // namespace and a time value inside it would read as a token count. Source is the bare
-    // ttft_ms key (Claude Code) — OTel semconv defines TTFT only as a metric, not a span attribute.
+    // Time to first token, e.g. "2659 ms".
     AnnotationKey GEN_AI_TTFT = AnnotationKeyFactory.of(411, "gen_ai.ttft", VIEW_IN_RECORD_SET);
 
-    // OpenTelemetry GenAI semantic-convention attributes recorded by the LLM SDK plugins (openai-java, anthropic-java).
+    // OpenTelemetry GenAI semantic-convention attributes recorded by the LLM SDK plugins (openai-java, anthropic-java),
+    // and from the GenAI attributes of an OTel span by the otlptrace collector (OtlpGenAiRecorder).
     // Defined once here because a code and a name can be registered only once, while every provider records them.
     // Provider-specific values stay in each plugin's type-provider.yml (openai.*, anthropic.*).
     // A plugin records each LLM call on the span event that completes it: the request event of a synchronous call, or
@@ -316,8 +314,9 @@ public interface AnnotationKey {
     // Codes 412~427, after the OpenTelemetry keys; the plugin keys follow them (openai.* 428~429, anthropic.* 430~431).
     AnnotationKey GEN_AI_PROVIDER_NAME = AnnotationKeyFactory.of(412, "gen_ai.provider.name", VIEW_IN_RECORD_SET);
     AnnotationKey GEN_AI_OPERATION_NAME = AnnotationKeyFactory.of(413, "gen_ai.operation.name", VIEW_IN_RECORD_SET);
-    // The plugins record true, only for a stream: the semconv reads an unset value as not a stream. Hidden in the call
-    // tree, where gen_ai.request.params and the API of a plugin's stream completion event show it.
+    // The plugins record true, only for a stream: the semconv reads an unset value as not a stream. otlptrace copies
+    // the flag of an OTel span, false too. Hidden in the call tree, where gen_ai.request.params and the API of a
+    // plugin's stream completion event show it.
     AnnotationKey GEN_AI_REQUEST_STREAM = AnnotationKeyFactory.of(414, "gen_ai.request.stream");
     // Input tokens read from and written to the provider's prompt cache: both are parts of gen_ai.usage.input_tokens.
     AnnotationKey GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS = AnnotationKeyFactory.of(415, "gen_ai.usage.cache_read.input_tokens", VIEW_IN_RECORD_SET);
@@ -332,7 +331,8 @@ public interface AnnotationKey {
     // closed it, before its finish reason came. Unset when the plugin does not see the end, e.g. of a stream it does
     // not observe.
     AnnotationKey GEN_AI_STATUS = AnnotationKeyFactory.of(419, "gen_ai.status", VIEW_IN_RECORD_SET);
-    // What failed the call: the class name of the exception. Hidden in the call tree, which shows the exception itself.
+    // What failed the call: the class name of the exception for a plugin, an OTel span's error.type as is (e.g. "429")
+    // for otlptrace. Hidden in the call tree, which shows a plugin's exception itself.
     AnnotationKey ERROR_TYPE = AnnotationKeyFactory.of(420, "error.type");
     AnnotationKey GEN_AI_REQUEST_MODEL = AnnotationKeyFactory.of(421, "gen_ai.request.model", VIEW_IN_RECORD_SET);
     AnnotationKey GEN_AI_RESPONSE_MODEL = AnnotationKeyFactory.of(422, "gen_ai.response.model", VIEW_IN_RECORD_SET);

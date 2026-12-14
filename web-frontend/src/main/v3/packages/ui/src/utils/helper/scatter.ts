@@ -30,16 +30,21 @@ const getFilterMapScatterChartedData = (
 };
 
 export const getScatterData = (
-  newData: GetScatter.Response | FilteredMap.ScatterData,
+  newData?: GetScatter.Response | FilteredMap.ScatterData,
   prevData?: ScatterDataByAgent,
   // this for filtermap
   option?: { isFilterMap?: boolean },
-) => {
-  const metadata = newData?.scatter?.metadata;
-  const result = newData?.scatter?.dotList?.reduce<ScatterDataByAgent>(
-    (prev, dot, i) => {
-      const agentMetaData = metadata[dot[2]];
-      const agentName = agentMetaData[0];
+): ScatterDataByAgent => {
+  // Server addresses and agent IDs can also be names such as "constructor".
+  const curr: ScatterDataByAgent['curr'] = Object.create(null);
+  const acc: ScatterDataByAgent['acc'] = Object.assign(Object.create(null), prevData?.acc);
+  curr[SCATTER_DATA_TOTAL_KEY] = [];
+  acc[SCATTER_DATA_TOTAL_KEY] ??= [];
+
+  if (newData?.scatter) {
+    for (const dot of newData.scatter.dotList ?? []) {
+      const agentMetaData = newData.scatter.metadata[dot[2]];
+      const instance = agentMetaData[3] ?? agentMetaData[0];
       const scatterData = option?.isFilterMap
         ? getFilterMapScatterChartedData(
             dot,
@@ -50,42 +55,19 @@ export const getScatterData = (
           )
         : getScatterChartedData(dot, newData.from);
 
-      // 한 틱 단위 ex) 5000개 에 대한 정보
-      if (i === 0) {
-        prev.curr = { [SCATTER_DATA_TOTAL_KEY]: [] };
+      curr[SCATTER_DATA_TOTAL_KEY].push(scatterData);
+      acc[SCATTER_DATA_TOTAL_KEY].push(scatterData);
+      if (instance !== SCATTER_DATA_TOTAL_KEY) {
+        (curr[instance] ??= []).push(scatterData);
+        (acc[instance] ??= []).push(scatterData);
       }
-      prev.curr[SCATTER_DATA_TOTAL_KEY]?.push(scatterData);
-      if (prev.curr[agentName]) {
-        prev.curr[agentName]?.push(scatterData);
-      } else {
-        prev.curr[agentName] = [scatterData];
-      }
+    }
+  }
 
-      // 누적 정보
-      prev.acc[SCATTER_DATA_TOTAL_KEY]?.push(scatterData);
-      if (prev.acc[agentName]) {
-        prev.acc[agentName]?.push(scatterData);
-      } else {
-        prev.acc[agentName] = [scatterData];
-      }
-      return prev;
-    },
-    prevData || {
-      curr: {
-        [SCATTER_DATA_TOTAL_KEY]: [],
-      },
-      acc: {
-        [SCATTER_DATA_TOTAL_KEY]: [],
-      },
-    },
-  );
-
-  // 깊은 복사 또는 얕은 복사를 통해 새로운 객체 참조 생성
   return {
-    curr: { ...result?.curr },
-    acc: { ...result?.acc },
-    dateRange: (newData as GetScatter.Response)?.complete
-      ? ([newData?.from, newData?.to] as ScatterDataByAgent['dateRange'])
-      : undefined,
+    curr,
+    acc,
+    dateRange:
+      newData && 'complete' in newData && newData.complete ? [newData.from, newData.to] : undefined,
   };
 };

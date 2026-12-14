@@ -93,14 +93,18 @@ class OtlpTraceMapperTest {
     }
 
     static OtlpTraceMapper newMapper(ServiceLookupService serviceLookupService) {
+        return newMapper(REGISTRY, serviceLookupService);
+    }
+
+    static OtlpTraceMapper newMapper(ServiceTypeRegistryService registry, ServiceLookupService serviceLookupService) {
         JsonMapper json = new JsonMapper();
         OtlpTraceEventMapper eventMapper = new OtlpTraceEventMapper(json, 8192);
         OtlpExceptionInfoResolver exceptionInfoResolver = new OtlpExceptionInfoResolver();
-        OtlpMessagingTypeResolver messagingTypeResolver = new OtlpMessagingTypeResolver(REGISTRY);
+        OtlpMessagingTypeResolver messagingTypeResolver = new OtlpMessagingTypeResolver(registry);
         OtlpTraceSpanMapper spanMapper = new OtlpTraceSpanMapper(
                 eventMapper,
                 new OtlpTraceLinkMapper(json, 8192),
-                new OtlpServerTypeResolver(REGISTRY),
+                new OtlpServerTypeResolver(registry),
                 new OtlpEnvoyRecorder(),
                 exceptionInfoResolver,
                 new OtlpMessagingConsumerResolver(List.of(
@@ -113,9 +117,9 @@ class OtlpTraceMapperTest {
         OtlpTraceSpanEventMapper spanEventMapper = new OtlpTraceSpanEventMapper(
                 eventMapper,
                 new OtlpTraceLinkMapper(json, 8192),
-                REGISTRY,
-                new OtlpMessagingTypeResolver(REGISTRY),
-                new OtlpClientTypeResolver(REGISTRY),
+                registry,
+                new OtlpMessagingTypeResolver(registry),
+                new OtlpClientTypeResolver(registry),
                 new OtlpEnvoyRecorder(),
                 exceptionInfoResolver,
                 new OtlpAttributeBoMapper(8192),

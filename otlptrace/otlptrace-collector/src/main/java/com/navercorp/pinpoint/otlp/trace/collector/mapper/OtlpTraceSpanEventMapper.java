@@ -38,6 +38,7 @@ import com.navercorp.pinpoint.otlp.trace.collector.mapper.message.RocketMQAttrib
 import com.navercorp.pinpoint.otlp.trace.collector.util.AttributeUtils;
 import io.opentelemetry.proto.common.v1.InstrumentationScope;
 import io.opentelemetry.proto.trace.v1.Span;
+import io.opentelemetry.proto.trace.v1.Status;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -58,6 +59,7 @@ public class OtlpTraceSpanEventMapper {
     private final OtlpTraceEventMapper eventMapper;
     private final OtlpTraceLinkMapper linkMapper;
     private final OtlpDbSystemTypeResolver dbSystemTypeResolver;
+    private final OtlpGenAiTypeResolver genAiTypeResolver;
     private final OtlpMessagingTypeResolver messagingTypeResolver;
     private final OtlpClientTypeResolver clientTypeResolver;
     private final OtlpEnvoyRecorder envoyRecorder;
@@ -78,6 +80,7 @@ public class OtlpTraceSpanEventMapper {
         this.linkMapper = Objects.requireNonNull(linkMapper, "linkMapper");
         this.dbSystemTypeResolver = new OtlpDbSystemTypeResolver(
                 Objects.requireNonNull(serviceTypeRegistryService, "serviceTypeRegistryService"));
+        this.genAiTypeResolver = new OtlpGenAiTypeResolver(serviceTypeRegistryService);
         this.messagingTypeResolver = Objects.requireNonNull(messagingTypeResolver, "messagingTypeResolver");
         this.clientTypeResolver = Objects.requireNonNull(clientTypeResolver, "clientTypeResolver");
         this.envoyRecorder = Objects.requireNonNull(envoyRecorder, "envoyRecorder");
@@ -112,6 +115,7 @@ public class OtlpTraceSpanEventMapper {
         // the messaging/db collaborators are covered by the static FILTERED_ATTRIBUTE_KEY_SET.
         final Set<String> consumedKeys = new HashSet<>();
 
+        final String llmProvider = OtlpGenAiTypeResolver.getLlmCallProvider(attributes);
         // Keep the order
         if (isDatabase(attributes)) {
             spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
@@ -129,6 +133,18 @@ public class OtlpTraceSpanEventMapper {
                 spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.SQL.getCode(), statement));
             }
             spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.API.getCode(), getSpanNameOrDefault(span, OtlpTraceMapper.CLIENT_METHOD_NAME)));
+        } else if (llmProvider != null) {
+            // LLM call (GenAI inference span) → the LLM ServiceType of its provider, whatever the
+            // span kind: an LLM node of the server map, as the LLM SDK plugins record it, instead
+            // of an UNKNOWN node behind a CLIENT span or no node at all behind an INTERNAL one.
+            spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
+            spanEventBo.setDestinationId(OtlpGenAiTypeResolver.getDestinationId(attributes, llmProvider));
+            spanEventBo.setServiceType(genAiTypeResolver.resolveServiceType(llmProvider));
+            spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.API.getCode(), getSpanNameOrDefault(span, OtlpTraceMapper.CLIENT_METHOD_NAME)));
+            final String httpUrl = getClientRequestUrl(attributes);
+            if (httpUrl != null) {
+                spanEventBo.addAnnotation(AnnotationBo.of(AnnotationKey.HTTP_URL.getCode(), httpUrl));
+            }
         } else if (isClient(span)) {
             spanEventBo.setEndPoint(getClientSpanToEndPoint(attributes, consumedKeys));
             spanEventBo.setDestinationId(getClientSpanToDestinationId(attributes, consumedKeys));
@@ -224,11 +240,12 @@ public class OtlpTraceSpanEventMapper {
             spanEventBo.addAnnotation(AnnotationBo.of(OtlpTraceConstants.ANNOTATION_KEY_GRPC_STATUS, grpcStatus.name()));
             consumedKeys.add(grpcStatus.sourceKey());
         }
-        // GenAI (LLM call) → gen_ai.model (409) / gen_ai.usage (410) annotations. Claude Code
-        // carries these on kind=0 child spans (claude_code.llm_request), so the SpanEvent path
-        // is the primary consumer; the root-span path is wired symmetrically for SDKs that
-        // emit an LLM call as a root/local-root span.
-        OtlpGenAiRecorder.record(spanEventBo::addAnnotation, attributes, consumedKeys);
+        // GenAI (LLM call) → the structured gen_ai.* annotations the LLM SDK plugins record. Every
+        // LLM call is read from a span event: a child call span, the local root of a span chunk, and
+        // a root span that is itself the call (OtlpTraceMapper maps it here as the span's own event).
+        // A SERVER or CONSUMER root keeps them on its SpanBo (OtlpTraceSpanMapper).
+        OtlpGenAiRecorder.record(spanEventBo::addAnnotation, attributes,
+                Status.StatusCode.STATUS_CODE_ERROR.getNumber() == span.getStatus().getCodeValue(), consumedKeys);
         // attributes
         if (!attributes.isEmpty()) {
             final Predicate<String> attributeFilter = OtlpTraceConstants.FILTERED_ATTRIBUTE_KEY.or(consumedKeys::contains);

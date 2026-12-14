@@ -4,11 +4,14 @@ import {
   convertParamsToQueryString,
   getHeatmapFullScreenPath,
   getHeatmapFullScreenRealtimePath,
+  getNodeCategoryQueryString,
   getScatterFullScreenPath,
   getScatterFullScreenRealtimePath,
   getServerMapPath,
   getServiceMapPath,
   getServiceNameFromPath,
+  isLlmNodeCategory,
+  NODE_CATEGORY_QUERY,
 } from '@pinpoint-fe/ui/src/utils';
 import {
   useConfiguration,
@@ -44,6 +47,8 @@ export const ScatterOrHeatmapFullScreenPage = () => {
   const isForbidden = useIsForbiddenPath();
   const isRealtime = dateRange.isRealtime;
   const agentId = searchParameters.agentId;
+  // 서버맵의 LLM 노드의 차트다(`nodeCategory=LLM`): `llmNodeApiPath`로 조회하고, 실시간 보기는 없다.
+  const isLlmNode = isLlmNodeCategory(searchParameters[NODE_CATEGORY_QUERY]);
   // 이 화면의 service는 경로에 실려 온 값 하나로 정해진다. 전역 선택값으로 폴백하지 않는다 —
   // 확대 버튼은 새 탭을 열기 때문에, 원래 탭에서 service를 바꾸면 이 화면이 조회하던 대상과
   // 어긋난다. (filteredMap이 "어느 map에서 왔는가"를 정하는 것과 같은 이유다.)
@@ -73,20 +78,12 @@ export const ScatterOrHeatmapFullScreenPage = () => {
               : getHeatmapFullScreenPath(application!, undefined, serviceName)
           }?${convertParamsToQueryString({
             ...formattedDates,
-          })}`,
+            agentId,
+          })}${getNodeCategoryQueryString(isLlmNode)}`,
         );
       }
-      // TODO
-      // if (formattedDates) {
-      //   const agentIdQueryString = agentId ? convertParamsToQueryString({ agentId }) : '';
-      //   navigate(
-      //     `${getScatterFullScreenPath(application!)}?${convertParamsToQueryString(formattedDates)}${
-      //       agentIdQueryString ? '&' + agentIdQueryString : ''
-      //     }`,
-      //   );
-      // }
     }) as DatetimePickerChangeHandler,
-    [application?.applicationName, agentId, serviceName],
+    [application?.applicationName, agentId, serviceName, isLlmNode],
   );
 
   return (
@@ -108,7 +105,7 @@ export const ScatterOrHeatmapFullScreenPage = () => {
         <div className="ml-auto">
           {application && (
             <DatetimePicker
-              enableRealtimeButton
+              enableRealtimeButton={!isLlmNode}
               from={searchParameters.from}
               to={searchParameters.to}
               onChange={handleChangeDateRagePicker}
@@ -130,7 +127,9 @@ export const ScatterOrHeatmapFullScreenPage = () => {
         <div className="flex items-center justify-center flex-1 overflow-x-hidden ">
           <div className="relative max-w-7xl w-full p-10 aspect-[1.618]">
             {agentId && (
-              <div className="absolute text-sm font-semibold top-4">Agent ID: {agentId}</div>
+              <div className="absolute text-sm font-semibold top-4">
+                {isLlmNode ? 'Server address' : 'Agent ID'}: {agentId}
+              </div>
             )}
             {application &&
               (type === 'scatter' ? (
@@ -139,6 +138,7 @@ export const ScatterOrHeatmapFullScreenPage = () => {
                   node={application}
                   realtime={isRealtime}
                   toolbarOption={{ expand: { hide: true } }}
+                  isLlmNode={isLlmNode}
                 />
               ) : (
                 <Heatmap
@@ -146,6 +146,7 @@ export const ScatterOrHeatmapFullScreenPage = () => {
                   agentId={agentId}
                   nodeData={application}
                   toolbarOption={{ expand: { hide: true } }}
+                  isLlmNode={isLlmNode}
                 />
               ))}
           </div>

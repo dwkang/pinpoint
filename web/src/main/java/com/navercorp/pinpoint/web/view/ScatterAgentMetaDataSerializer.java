@@ -48,6 +48,9 @@ public class ScatterAgentMetaDataSerializer extends ValueSerializer<ScatterAgent
         jgen.writeString(agentInfo.getAgentId());
         jgen.writeString(agentInfo.getTransactionAgentId());
         jgen.writeNumber(agentInfo.getTransactionAgentStartTime());
+        if (agentInfo.getServerAddress() != null) {
+            jgen.writeString(agentInfo.getServerAddress());
+        }
 
         jgen.writeEndArray();
     }

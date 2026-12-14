@@ -85,6 +85,35 @@ describe('useGetScatterData', () => {
     expect(calledUrl).toContain('yGroupUnit=100');
   });
 
+  // 서버맵의 LLM 노드는 그 호출을 configuration이 알려 준 API에서 SERVER 노드와 같은 파라미터로 읽는다.
+  test('reads an LLM node from the given API with the parameters of a server node', async () => {
+    (global.fetch as Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ complete: true }),
+    });
+    const llmNode = { applicationName: 'api.openai.com', serviceType: 'OPENAI' } as ApplicationType;
+
+    const { result } = renderHook(
+      () => useGetScatterData(llmNode, dateRange, undefined, '/api/llmNode'),
+      { wrapper: createWrapper() },
+    );
+
+    act(() => {
+      result.current.setQueryParams((prev) => ({ ...prev, xGroupUnit: 10, yGroupUnit: 100 }));
+    });
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+    const calledUrl = new URL(
+      (global.fetch as Mock).mock.calls[0][0] as string,
+      'http://localhost',
+    );
+    expect(calledUrl.pathname).toBe('/api/llmNode/scatter');
+    expect(calledUrl.searchParams.get('application')).toBe('api.openai.com');
+    expect(calledUrl.searchParams.get('serviceTypeName')).toBe('OPENAI');
+    expect(calledUrl.searchParams.get('limit')).toBe('10000');
+  });
+
   // 다른 service의 노드를 골랐을 때 그 service로 조회해야 한다. serviceName은 queryFn이 싣는다.
   test('passes the given service down to queryFn', async () => {
     (global.fetch as Mock).mockResolvedValue({

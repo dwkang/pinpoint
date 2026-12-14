@@ -71,6 +71,35 @@ describe('useGetHeatmapAppData', () => {
     expect((global.fetch as Mock).mock.calls[0][0]).toContain('applicationName=app-a');
   });
 
+  // 서버맵의 LLM 노드는 그 호출을 configuration이 알려 준 API에서 SERVER 노드와 같은 파라미터로 읽는다.
+  test('reads an LLM node from the given API with the parameters of a server node', async () => {
+    renderHook(
+      () =>
+        useGetHeatmapAppData(
+          {
+            ...range,
+            applicationName: 'api.openai.com',
+            serviceTypeName: 'OPENAI',
+            agentId: 'api.openai.com:443',
+            minElapsedTime: 0,
+            maxElapsedTime: 60000,
+          },
+          undefined,
+          '/api/llmNode',
+        ),
+      { wrapper: createWrapper() },
+    );
+    await flush();
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const url = new URL((global.fetch as Mock).mock.calls[0][0], 'http://localhost');
+    expect(url.pathname).toBe('/api/llmNode/heatmap');
+    expect(url.searchParams.get('applicationName')).toBe('api.openai.com');
+    expect(url.searchParams.get('agentId')).toBe('api.openai.com:443');
+    expect(url.searchParams.get('serviceTypeName')).toBe('OPENAI');
+    expect(url.searchParams.get('maxElapsedTime')).toBe('60000');
+  });
+
   test('carries the given service on the request', async () => {
     renderHook(
       () =>
