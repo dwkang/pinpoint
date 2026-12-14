@@ -18,12 +18,13 @@ package com.navercorp.pinpoint.plugin.openai;
 
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 
 import java.util.concurrent.CompletionException;
 import java.util.function.BiConsumer;
 
 /** whenComplete callback for ChatCompletionServiceAsyncImpl.create. A class, not a lambda, on purpose. */
-public final class AsyncChatCompletionCallback implements BiConsumer<Object, Throwable>, AsyncCompletionRecorder.Callback {
+public final class AsyncChatCompletionCallback implements BiConsumer<Object, Throwable> {
     private final AsyncContext asyncContext;
     private final long startNanos;
     private final boolean markError;
@@ -46,15 +47,14 @@ public final class AsyncChatCompletionCallback implements BiConsumer<Object, Thr
         this.result = result;
         this.error = unwrap(throwable);
         this.endNanos = System.nanoTime();
-        AsyncCompletionRecorder.record(asyncContext, this);
+        OpenAiAttributes.recordCompletion(asyncContext, this::record);
     }
 
-    @Override
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
         recorder.recordApi(OpenAiCompletionMethodDescriptor.ASYNC);
         call.record(recorder, error == null ? OpenAiConstants.STATUS_COMPLETED : OpenAiConstants.STATUS_ERROR, error);
-        recorder.recordAttribute(OpenAiConstants.OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
+        recorder.recordAttribute(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
         if (error != null) {
             recorder.recordException(markError, error);
         } else {

@@ -59,22 +59,20 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
     protected void doInBeforeTrace(SpanEventRecorder recorder, Object target, Object[] args) {
         recorder.recordServiceType(OpenAiConstants.OPENAI);
         OpenAiRecording.recordRequest(recorder, target, args, false);
-        final AsyncContext asyncContext = recorder.recordNextAsyncContext();
-        recorder.attachFrameObject(new CallFrame(System.nanoTime(), asyncContext));
+        recorder.attachFrameObject(System.nanoTime());
         final InterceptorScopeInvocation invocation = currentInvocation();
         if (invocation != null) {
-            invocation.setAttachment(asyncContext);
+            invocation.setAttachment(recorder.recordNextAsyncContext());
         }
     }
 
     @Override
     @SuppressWarnings("unchecked")
     protected void doInAfterTrace(SpanEventRecorder recorder, Object target, Object[] args, Object result, Throwable throwable) {
-        final Object frame = recorder.detachFrameObject();
+        final Object startFrame = recorder.detachFrameObject();
         final InterceptorScopeInvocation invocation = currentInvocation();
-        if (invocation != null) {
-            invocation.removeAttachment();
-        }
+        // the AsyncContext of the call, attached by doInBeforeTrace
+        final Object attachment = (invocation != null) ? invocation.removeAttachment() : null;
         recorder.recordApi(methodDescriptor);
         if (throwable != null) {
             OpenAiRecording.recordCall(recorder, false, OpenAiConstants.STATUS_ERROR, throwable);
@@ -86,9 +84,8 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
             OpenAiRecording.recordCall(recorder, false, null, null);
             return;
         }
-        final CallFrame callFrame = (frame instanceof CallFrame) ? (CallFrame) frame : null;
-        final long startNanos = (callFrame != null) ? callFrame.startNanos : System.nanoTime();
-        final AsyncContext asyncContext = (callFrame != null) ? callFrame.asyncContext : recorder.recordNextAsyncContext();
+        final long startNanos = (startFrame instanceof Long) ? (Long) startFrame : System.nanoTime();
+        final AsyncContext asyncContext = (attachment instanceof AsyncContext) ? (AsyncContext) attachment : recorder.recordNextAsyncContext();
         final OpenAiCall call = OpenAiRecording.newCall(target, args, false);
         ((CompletableFuture<Object>) result).whenComplete(new AsyncChatCompletionCallback(asyncContext, startNanos, markError, call));
     }
@@ -98,15 +95,5 @@ public class ChatCompletionCreateAsyncInterceptor extends SpanEventSimpleAroundI
             return null;
         }
         return scope.getCurrentInvocation();
-    }
-
-    private static final class CallFrame {
-        private final long startNanos;
-        private final AsyncContext asyncContext;
-
-        private CallFrame(long startNanos, AsyncContext asyncContext) {
-            this.startNanos = startNanos;
-            this.asyncContext = asyncContext;
-        }
     }
 }

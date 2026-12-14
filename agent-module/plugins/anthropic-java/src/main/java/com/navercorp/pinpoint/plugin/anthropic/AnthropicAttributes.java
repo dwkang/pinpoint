@@ -26,13 +26,16 @@ import com.anthropic.models.messages.Model;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.ThinkingConfigParam;
 import com.anthropic.models.messages.Usage;
+import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Extracts span attributes from anthropic-java model objects.
@@ -151,9 +154,9 @@ final class AnthropicAttributes {
         final MessageCreateParams params = (MessageCreateParams) paramsObject;
         final String model = requestModel(params);
         if (model != null) {
-            recorder.recordAttribute(AnthropicConstants.REQUEST_MODEL, model);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, model);
         }
-        recorder.recordAttribute(AnthropicConstants.REQUEST_PARAMS, requestParams(params, stream));
+        recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_PARAMS, requestParams(params, stream));
     }
 
     static String requestModel(Object paramsObject) {
@@ -289,20 +292,20 @@ final class AnthropicAttributes {
         try {
             final String model = modelName(message.model());
             if (model != null) {
-                recorder.recordAttribute(AnthropicConstants.RESPONSE_MODEL, model);
+                recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_MODEL, model);
             }
         } catch (Throwable th) {
             debug("response.model", th);
         }
         try {
-            recorder.recordAttribute(AnthropicConstants.RESPONSE_ID, message.id());
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_ID, message.id());
         } catch (Throwable th) {
             debug("response.id", th);
         }
         try {
             final Optional<StopReason> stopReason = message.stopReason();
             if (stopReason.isPresent()) {
-                recorder.recordAttribute(AnthropicConstants.RESPONSE_FINISH_REASONS, stopReason(stopReason.get()));
+                recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, stopReason(stopReason.get()));
             }
         } catch (Throwable th) {
             debug("response.stop_reason", th);
@@ -337,15 +340,15 @@ final class AnthropicAttributes {
      * @param outputTokens {@link #UNKNOWN_TOKENS} when not known, e.g. a stream closed before its message_delta
      */
     static void recordUsage(SpanEventRecorder recorder, long inputTokens, long outputTokens, long cacheReadInputTokens, long cacheCreationInputTokens) {
-        recorder.recordAttribute(AnthropicConstants.USAGE_INPUT_TOKENS, inputTokens + cacheReadInputTokens + cacheCreationInputTokens);
+        recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS, inputTokens + cacheReadInputTokens + cacheCreationInputTokens);
         if (outputTokens != UNKNOWN_TOKENS) {
-            recorder.recordAttribute(AnthropicConstants.USAGE_OUTPUT_TOKENS, outputTokens);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
         }
         if (cacheReadInputTokens > 0) {
-            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_READ_INPUT_TOKENS, cacheReadInputTokens);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadInputTokens);
         }
         if (cacheCreationInputTokens > 0) {
-            recorder.recordAttribute(AnthropicConstants.USAGE_CACHE_WRITE_INPUT_TOKENS, cacheCreationInputTokens);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS, cacheCreationInputTokens);
         }
     }
 
@@ -358,19 +361,19 @@ final class AnthropicAttributes {
      * @param error        the exception that failed the call, or null
      */
     static void recordCall(SpanEventRecorder recorder, String requestModel, boolean stream, String status, Throwable error) {
-        recorder.recordAttribute(AnthropicConstants.PROVIDER_NAME, AnthropicConstants.GEN_AI_PROVIDER);
-        recorder.recordAttribute(AnthropicConstants.OPERATION_NAME, AnthropicConstants.GEN_AI_OPERATION_CHAT);
+        recorder.recordAttribute(AnnotationKey.GEN_AI_PROVIDER_NAME, AnthropicConstants.GEN_AI_PROVIDER);
+        recorder.recordAttribute(AnnotationKey.GEN_AI_OPERATION_NAME, AnthropicConstants.GEN_AI_OPERATION_CHAT);
         if (requestModel != null) {
-            recorder.recordAttribute(AnthropicConstants.REQUEST_MODEL, requestModel);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, requestModel);
         }
         if (stream) {
-            recorder.recordAttribute(AnthropicConstants.REQUEST_STREAM, true);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_STREAM, true);
         }
         if (status != null) {
-            recorder.recordAttribute(AnthropicConstants.STATUS, status);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_STATUS, status);
         }
         if (error != null) {
-            recorder.recordAttribute(AnthropicConstants.ERROR_TYPE, error.getClass().getName());
+            recorder.recordAttribute(AnnotationKey.ERROR_TYPE, error.getClass().getName());
         }
     }
 
@@ -382,6 +385,22 @@ final class AnthropicAttributes {
             return reason.asString();
         } catch (Throwable ignore) {
             return String.valueOf(reason);
+        }
+    }
+
+    /**
+     * Records a stream or future completion under the request that started the call. Never throws: it runs inside the
+     * SDK's stream pipeline and future callbacks, where an exception of the agent would reach the application in place
+     * of the SDK's own.
+     */
+    static void recordCompletion(AsyncContext asyncContext, Consumer<SpanEventRecorder> completion) {
+        if (asyncContext == null) {
+            return;
+        }
+        try {
+            asyncContext.recordSpanEvent(completion);
+        } catch (Throwable th) {
+            logger.warn("Failed to record Anthropic completion event. Caused:{}", th.getMessage(), th);
         }
     }
 

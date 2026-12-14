@@ -23,6 +23,7 @@ import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.common.profiler.trace.TraceMetadataRegistrar;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyLocator;
 import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
@@ -123,8 +124,8 @@ public class AnthropicCallTest {
 
         callback.record(recorder);
 
-        verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_ERROR);
-        verify(recorder).recordAttribute(AnthropicConstants.ERROR_TYPE, IllegalStateException.class.getName());
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, AnthropicConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(AnnotationKey.ERROR_TYPE, IllegalStateException.class.getName());
         verify(recorder).recordException(true, failure);
     }
 
@@ -176,8 +177,8 @@ public class AnthropicCallTest {
         assertEquals(Arrays.<Object>asList("event-1", "event-2"), read);
         final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
         state.record(recorder);
-        verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_ERROR);
-        verify(recorder).recordAttribute(AnthropicConstants.ERROR_TYPE, IOException.class.getName());
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, AnthropicConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(AnnotationKey.ERROR_TYPE, IOException.class.getName());
         verify(recorder).recordException(true, readFailure);
     }
 
@@ -199,8 +200,8 @@ public class AnthropicCallTest {
         assertTrue(state.isCompleted());
         final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
         state.record(recorder);
-        verify(recorder).recordAttribute(AnthropicConstants.STATUS, AnthropicConstants.STATUS_COMPLETED);
-        verify(recorder).recordAttribute(AnthropicConstants.RESPONSE_FINISH_REASONS, "end_turn");
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, AnthropicConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, "end_turn");
     }
 
     /**

@@ -18,12 +18,13 @@ package com.navercorp.pinpoint.plugin.anthropic;
 
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 
 import java.util.concurrent.CompletionException;
 import java.util.function.BiConsumer;
 
 /** whenComplete callback for MessageServiceAsyncImpl.create. A class, not a lambda, on purpose. */
-public final class AsyncMessageCallback implements BiConsumer<Object, Throwable>, AsyncCompletionRecorder.Callback {
+public final class AsyncMessageCallback implements BiConsumer<Object, Throwable> {
     private final AsyncContext asyncContext;
     private final long startNanos;
     private final boolean markError;
@@ -46,15 +47,14 @@ public final class AsyncMessageCallback implements BiConsumer<Object, Throwable>
         this.result = result;
         this.error = unwrap(throwable);
         this.endNanos = System.nanoTime();
-        AsyncCompletionRecorder.record(asyncContext, this);
+        AnthropicAttributes.recordCompletion(asyncContext, this::record);
     }
 
-    @Override
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC_INTERNAL);
         recorder.recordApi(AnthropicCompletionMethodDescriptor.ASYNC);
         call.record(recorder, error == null ? AnthropicConstants.STATUS_COMPLETED : AnthropicConstants.STATUS_ERROR, error);
-        recorder.recordAttribute(AnthropicConstants.OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
+        recorder.recordAttribute(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
         if (error != null) {
             recorder.recordException(markError, error);
         } else {

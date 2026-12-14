@@ -38,12 +38,10 @@ import com.navercorp.pinpoint.plugin.anthropic.AnthropicStreamStateAccessor;
  */
 public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInterceptorForPlugin {
     private final boolean markError;
-    private final boolean streamEnable;
 
     public MessageCreateStreamingInterceptor(TraceContext traceContext, MethodDescriptor methodDescriptor) {
         super(traceContext, methodDescriptor);
         this.markError = AnthropicPluginConfig.isMarkError(traceContext.getProfilerConfig());
-        this.streamEnable = AnthropicPluginConfig.isStreamEnable(traceContext.getProfilerConfig());
         traceContext.cacheApi(AnthropicCompletionMethodDescriptor.STREAM);
     }
 
@@ -75,8 +73,9 @@ public class MessageCreateStreamingInterceptor extends SpanEventSimpleAroundInte
             return;
         }
         // Not an accessor when the SDK's own OpenTelemetry tracing wraps the stream (3.x): the request event only.
-        if (!streamEnable || !(result instanceof AnthropicStreamStateAccessor)) {
-            // The stream is not observed: the call is recorded here, without its usage.
+        if (!(result instanceof AnthropicStreamStateAccessor)) {
+            // The stream is not observed (profiler.anthropic.stream.enable=false weaves no accessor): the call is
+            // recorded here, without its usage.
             AnthropicRecording.recordCall(recorder, true, null, null);
             return;
         }

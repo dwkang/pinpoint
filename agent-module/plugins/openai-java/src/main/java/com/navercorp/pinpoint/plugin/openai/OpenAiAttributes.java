@@ -16,9 +16,11 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.openai.core.ClientOptions;
 import com.openai.models.ChatModel;
 import com.openai.models.chat.completions.ChatCompletion;
@@ -30,6 +32,7 @@ import com.openai.models.completions.CompletionUsage;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Extracts span attributes from openai-java model objects.
@@ -95,11 +98,11 @@ final class OpenAiAttributes {
         final ChatCompletionCreateParams params = (ChatCompletionCreateParams) paramsObject;
         final String model = requestModel(params);
         if (model != null) {
-            recorder.recordAttribute(OpenAiConstants.REQUEST_MODEL, model);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, model);
         }
         final String requestParams = requestParams(params, stream);
         if (requestParams != null) {
-            recorder.recordAttribute(OpenAiConstants.REQUEST_PARAMS, requestParams);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_PARAMS, requestParams);
         }
     }
 
@@ -200,12 +203,12 @@ final class OpenAiAttributes {
         }
         final ChatCompletion completion = (ChatCompletion) resultObject;
         try {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_MODEL, completion.model());
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_MODEL, completion.model());
         } catch (Throwable th) {
             debug("response.model", th);
         }
         try {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_ID, completion.id());
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_ID, completion.id());
         } catch (Throwable th) {
             debug("response.id", th);
         }
@@ -220,7 +223,7 @@ final class OpenAiAttributes {
                 }
             }
             if (reasons.length() > 0) {
-                recorder.recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, reasons.toString());
+                recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, reasons.toString());
             }
             if (toolCalls > 0) {
                 recorder.recordAttribute(OpenAiConstants.RESPONSE_TOOL_CALLS, toolCalls);
@@ -246,8 +249,9 @@ final class OpenAiAttributes {
             return;
         }
         try {
-            recorder.recordAttribute(OpenAiConstants.USAGE_INPUT_TOKENS, usage.promptTokens());
-            recorder.recordAttribute(OpenAiConstants.USAGE_OUTPUT_TOKENS, usage.completionTokens());
+            // prompt_tokens: every input token, the cached ones included. OpenAI charges no cache writes.
+            recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS, usage.promptTokens());
+            recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS, usage.completionTokens());
         } catch (Throwable th) {
             debug("usage.tokens", th);
         }
@@ -256,7 +260,7 @@ final class OpenAiAttributes {
             if (details.isPresent()) {
                 final Optional<Long> cached = details.get().cachedTokens();
                 if (cached.isPresent() && cached.get() > 0) {
-                    recorder.recordAttribute(OpenAiConstants.USAGE_CACHE_READ_INPUT_TOKENS, cached.get().longValue());
+                    recorder.recordAttribute(AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cached.get().longValue());
                 }
             }
         } catch (Throwable th) {
@@ -273,19 +277,19 @@ final class OpenAiAttributes {
      * @param error        the exception that failed the call, or null
      */
     static void recordCall(SpanEventRecorder recorder, String requestModel, boolean stream, String status, Throwable error) {
-        recorder.recordAttribute(OpenAiConstants.PROVIDER_NAME, OpenAiConstants.GEN_AI_PROVIDER);
-        recorder.recordAttribute(OpenAiConstants.OPERATION_NAME, OpenAiConstants.GEN_AI_OPERATION_CHAT);
+        recorder.recordAttribute(AnnotationKey.GEN_AI_PROVIDER_NAME, OpenAiConstants.GEN_AI_PROVIDER);
+        recorder.recordAttribute(AnnotationKey.GEN_AI_OPERATION_NAME, OpenAiConstants.GEN_AI_OPERATION_CHAT);
         if (requestModel != null) {
-            recorder.recordAttribute(OpenAiConstants.REQUEST_MODEL, requestModel);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_MODEL, requestModel);
         }
         if (stream) {
-            recorder.recordAttribute(OpenAiConstants.REQUEST_STREAM, true);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_REQUEST_STREAM, true);
         }
         if (status != null) {
-            recorder.recordAttribute(OpenAiConstants.STATUS, status);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_STATUS, status);
         }
         if (error != null) {
-            recorder.recordAttribute(OpenAiConstants.ERROR_TYPE, error.getClass().getName());
+            recorder.recordAttribute(AnnotationKey.ERROR_TYPE, error.getClass().getName());
         }
     }
 
@@ -319,6 +323,22 @@ final class OpenAiAttributes {
             sb.append(',');
         }
         sb.append(reason);
+    }
+
+    /**
+     * Records a stream or future completion under the request that started the call. Never throws: it runs inside the
+     * SDK's stream pipeline and future callbacks, where an exception of the agent would reach the application in place
+     * of the SDK's own.
+     */
+    static void recordCompletion(AsyncContext asyncContext, Consumer<SpanEventRecorder> completion) {
+        if (asyncContext == null) {
+            return;
+        }
+        try {
+            asyncContext.recordSpanEvent(completion);
+        } catch (Throwable th) {
+            logger.warn("Failed to record OpenAI completion event. Caused:{}", th.getMessage(), th);
+        }
     }
 
     static long toMillis(long nanos) {

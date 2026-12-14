@@ -16,6 +16,7 @@
 
 package com.navercorp.pinpoint.plugin.openai;
 
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.openai.core.ObjectMappers;
 import com.openai.core.http.StreamResponse;
 import com.openai.models.chat.completions.ChatCompletionChunk;
@@ -117,8 +118,8 @@ public class OpenAiCallTest {
 
         state.record(recorder);
 
-        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_MODEL, "gpt-4o-mini-2024-07-18");
-        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_ID, "chatcmpl-1");
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_RESPONSE_MODEL, "gpt-4o-mini-2024-07-18");
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_RESPONSE_ID, "chatcmpl-1");
     }
 
     private static ChatCompletionChunk chunk(String json) throws IOException {
@@ -153,7 +154,7 @@ public class OpenAiCallTest {
         assertTrue(state.isCompleted());
         final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
         state.record(recorder);
-        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, OpenAiConstants.STATUS_COMPLETED);
         verify(recorder).recordAttribute(OpenAiConstants.STREAM_CHUNKS, 2);
     }
 
@@ -175,10 +176,10 @@ public class OpenAiCallTest {
 
         state.record(recorder);
 
-        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_COMPLETED);
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, OpenAiConstants.STATUS_COMPLETED);
         verify(recorder).recordAttribute(OpenAiConstants.STREAM_CHUNKS, 3);
-        verify(recorder).recordAttribute(OpenAiConstants.USAGE_OUTPUT_TOKENS, 2L);
-        verify(recorder).recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, "stop");
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS, 2L);
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, "stop");
     }
 
     /** A running usage does not make a stream that the caller closes before its end a completed one. */
@@ -192,7 +193,7 @@ public class OpenAiCallTest {
 
         state.record(recorder);
 
-        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_CLOSED);
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, OpenAiConstants.STATUS_CLOSED);
     }
 
     @Test
@@ -216,8 +217,8 @@ public class OpenAiCallTest {
 
         callback.record(recorder);
 
-        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_ERROR);
-        verify(recorder).recordAttribute(OpenAiConstants.ERROR_TYPE, IllegalStateException.class.getName());
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, OpenAiConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(AnnotationKey.ERROR_TYPE, IllegalStateException.class.getName());
         verify(recorder).recordException(true, failure);
     }
 
@@ -269,8 +270,8 @@ public class OpenAiCallTest {
         assertEquals(Arrays.<Object>asList("chunk-1", "chunk-2"), read);
         final SpanEventRecorder recorder = mock(SpanEventRecorder.class);
         state.record(recorder);
-        verify(recorder).recordAttribute(OpenAiConstants.STATUS, OpenAiConstants.STATUS_ERROR);
-        verify(recorder).recordAttribute(OpenAiConstants.ERROR_TYPE, IOException.class.getName());
+        verify(recorder).recordAttribute(AnnotationKey.GEN_AI_STATUS, OpenAiConstants.STATUS_ERROR);
+        verify(recorder).recordAttribute(AnnotationKey.ERROR_TYPE, IOException.class.getName());
         verify(recorder).recordException(true, readFailure);
     }
 

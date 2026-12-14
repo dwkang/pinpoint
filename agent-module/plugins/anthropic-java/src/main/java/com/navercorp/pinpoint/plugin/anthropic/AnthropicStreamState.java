@@ -24,6 +24,7 @@ import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.Usage;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,7 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul>
  * Completion therefore does not depend on the caller remembering to close the stream.
  */
-public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
+public class AnthropicStreamState {
 
     private final AsyncContext asyncContext;
     private final long startNanos;
@@ -195,27 +196,26 @@ public class AnthropicStreamState implements AsyncCompletionRecorder.Callback {
         this.status = status;
         this.error = throwable;
         this.endNanos = System.nanoTime();
-        AsyncCompletionRecorder.record(asyncContext, this);
+        AnthropicAttributes.recordCompletion(asyncContext, this::record);
     }
 
-    @Override
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(AnthropicConstants.ANTHROPIC_INTERNAL);
         recorder.recordApi(AnthropicCompletionMethodDescriptor.STREAM);
         call.record(recorder, status, error);
         recorder.recordAttribute(AnthropicConstants.STREAM_EVENTS, events);
         if (firstTokenNanos != 0L) {
-            recorder.recordAttribute(AnthropicConstants.RESPONSE_TIME_TO_FIRST_CHUNK, AnthropicAttributes.toSeconds(firstTokenNanos - startNanos));
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, AnthropicAttributes.toSeconds(firstTokenNanos - startNanos));
         }
-        recorder.recordAttribute(AnthropicConstants.OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
+        recorder.recordAttribute(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION, AnthropicAttributes.toSeconds(endNanos - startNanos));
         if (responseModel != null) {
-            recorder.recordAttribute(AnthropicConstants.RESPONSE_MODEL, responseModel);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_MODEL, responseModel);
         }
         if (responseId != null) {
-            recorder.recordAttribute(AnthropicConstants.RESPONSE_ID, responseId);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_ID, responseId);
         }
         if (stopReason != null) {
-            recorder.recordAttribute(AnthropicConstants.RESPONSE_FINISH_REASONS, stopReason);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, stopReason);
         }
         if (toolUse > 0) {
             recorder.recordAttribute(AnthropicConstants.RESPONSE_TOOL_USE, toolUse);

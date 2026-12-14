@@ -20,6 +20,7 @@ import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogManager;
 import com.navercorp.pinpoint.bootstrap.logging.PluginLogger;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.openai.models.chat.completions.ChatCompletionChunk;
 import com.openai.models.completions.CompletionUsage;
 
@@ -41,7 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul>
  * Completion therefore does not depend on the caller remembering to close the stream.
  */
-public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
+public class OpenAiStreamState {
     private static final PluginLogger logger = PluginLogManager.getLogger(OpenAiStreamState.class);
 
     private final AsyncContext asyncContext;
@@ -169,31 +170,30 @@ public class OpenAiStreamState implements AsyncCompletionRecorder.Callback {
         this.status = status;
         this.error = throwable;
         this.endNanos = System.nanoTime();
-        AsyncCompletionRecorder.record(asyncContext, this);
+        OpenAiAttributes.recordCompletion(asyncContext, this::record);
     }
 
-    @Override
     public void record(SpanEventRecorder recorder) {
         recorder.recordServiceType(OpenAiConstants.OPENAI_INTERNAL);
         recorder.recordApi(OpenAiCompletionMethodDescriptor.STREAM);
         call.record(recorder, status, error);
         recorder.recordAttribute(OpenAiConstants.STREAM_CHUNKS, chunks);
         if (firstChunkNanos != 0L) {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_TIME_TO_FIRST_CHUNK, OpenAiAttributes.toSeconds(firstChunkNanos - startNanos));
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, OpenAiAttributes.toSeconds(firstChunkNanos - startNanos));
         }
-        recorder.recordAttribute(OpenAiConstants.OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
+        recorder.recordAttribute(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION, OpenAiAttributes.toSeconds(endNanos - startNanos));
         if (responseModel != null) {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_MODEL, responseModel);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_MODEL, responseModel);
         }
         if (responseId != null) {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_ID, responseId);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_ID, responseId);
         }
         final String reasons;
         synchronized (finishReasons) {
             reasons = finishReasons.toString();
         }
         if (!reasons.isEmpty()) {
-            recorder.recordAttribute(OpenAiConstants.RESPONSE_FINISH_REASONS, reasons);
+            recorder.recordAttribute(AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS, reasons);
         }
         OpenAiAttributes.recordUsage(recorder, usage);
         if (error != null) {

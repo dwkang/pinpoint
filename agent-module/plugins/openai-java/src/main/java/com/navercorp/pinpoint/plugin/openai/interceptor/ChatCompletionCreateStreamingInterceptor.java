@@ -38,12 +38,10 @@ import com.navercorp.pinpoint.plugin.openai.OpenAiStreamStateAccessor;
  */
 public class ChatCompletionCreateStreamingInterceptor extends SpanEventSimpleAroundInterceptorForPlugin {
     private final boolean markError;
-    private final boolean streamEnable;
 
     public ChatCompletionCreateStreamingInterceptor(TraceContext traceContext, MethodDescriptor methodDescriptor) {
         super(traceContext, methodDescriptor);
         this.markError = OpenAiPluginConfig.isMarkError(traceContext.getProfilerConfig());
-        this.streamEnable = OpenAiPluginConfig.isStreamEnable(traceContext.getProfilerConfig());
         traceContext.cacheApi(OpenAiCompletionMethodDescriptor.STREAM);
     }
 
@@ -74,8 +72,9 @@ public class ChatCompletionCreateStreamingInterceptor extends SpanEventSimpleAro
             recorder.recordException(markError, throwable);
             return;
         }
-        if (!streamEnable || !(result instanceof OpenAiStreamStateAccessor)) {
-            // The stream is not observed: the call is recorded here, without its usage.
+        if (!(result instanceof OpenAiStreamStateAccessor)) {
+            // The stream is not observed (profiler.openai.stream.enable=false weaves no accessor): the call is
+            // recorded here, without its usage.
             OpenAiRecording.recordCall(recorder, true, null, null);
             return;
         }

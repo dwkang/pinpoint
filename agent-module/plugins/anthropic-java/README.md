@@ -48,13 +48,9 @@ caller's own code that consumes the stream is thrown above it, and does not fail
 
 ### Recording a completion event
 
-Completions are recorded from plugin code (a transform, a future callback), not from an intercepted method.
-`AsyncCompletionRecorder` replays the sequence of `AsyncContextTraceBlockSimpleAroundInterceptor`:
-
-* If the parent trace is bound to the current thread (the caller iterates the stream on its own request thread),
-  `continueAsyncTraceObject` returns that trace. The event is nested in the parent's current call stack. The parent is not
-  closed, because `ScopeUtils.isAsyncTraceEndScope` is false for a non-async trace.
-* Otherwise (e.g. an OkHttp dispatcher thread completing a future) a new async child trace is created and closed.
+Completions are recorded from plugin code (a transform, a future callback), not from an intercepted method:
+`AnthropicAttributes.recordCompletion` records the event with `AsyncContext.recordSpanEvent`, under the request that
+started the call, and keeps an exception of the agent out of the SDK's code.
 
 ## Recorded data
 

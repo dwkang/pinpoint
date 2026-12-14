@@ -46,7 +46,8 @@ public final class ChunkObservingTransform implements Function1<Object, Object> 
             output = delegate.invoke(input);
         } catch (Throwable th) {
             state.onError(th);
-            throw ChunkObservingTransform.<RuntimeException>sneakyThrow(th);
+            // rethrown as it is: the SDK's Kotlin code throws checked exceptions undeclared
+            throw th;
         }
         try {
             state.onChunk(output);
@@ -56,9 +57,5 @@ public final class ChunkObservingTransform implements Function1<Object, Object> 
             }
         }
         return output;
-    }
-
-    private static <T extends Throwable> T sneakyThrow(Throwable th) throws T {
-        throw (T) th;
     }
 }

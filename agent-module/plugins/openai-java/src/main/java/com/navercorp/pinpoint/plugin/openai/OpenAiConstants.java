@@ -39,26 +39,9 @@ public final class OpenAiConstants {
      */
     public static final String ASYNC_CALL_SCOPE = "OPENAI_ASYNC_CALL_SCOPE";
 
-    // Names follow the OpenTelemetry GenAI semantic conventions where one exists (gen_ai.*, shared with the other
-    // LLM SDK plugins and defined in commons AnnotationKey), and use an openai.* namespace for provider- or
-    // Pinpoint-specific values (this plugin's type-provider.yml).
-    public static final AnnotationKey PROVIDER_NAME = AnnotationKey.GEN_AI_PROVIDER_NAME;
-    public static final AnnotationKey OPERATION_NAME = AnnotationKey.GEN_AI_OPERATION_NAME;
-    public static final AnnotationKey REQUEST_MODEL = AnnotationKey.GEN_AI_REQUEST_MODEL;
-    public static final AnnotationKey REQUEST_STREAM = AnnotationKey.GEN_AI_REQUEST_STREAM;
-    public static final AnnotationKey RESPONSE_MODEL = AnnotationKey.GEN_AI_RESPONSE_MODEL;
-    /** prompt_tokens: every input token, the cached ones included. */
-    public static final AnnotationKey USAGE_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_INPUT_TOKENS;
-    public static final AnnotationKey USAGE_OUTPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_OUTPUT_TOKENS;
-    /** prompt_tokens_details.cached_tokens. OpenAI charges no cache writes. */
-    public static final AnnotationKey USAGE_CACHE_READ_INPUT_TOKENS = AnnotationKey.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS;
-    public static final AnnotationKey RESPONSE_FINISH_REASONS = AnnotationKey.GEN_AI_RESPONSE_FINISH_REASONS;
-    public static final AnnotationKey REQUEST_PARAMS = AnnotationKey.GEN_AI_REQUEST_PARAMS;
-    public static final AnnotationKey RESPONSE_ID = AnnotationKey.GEN_AI_RESPONSE_ID;
-    public static final AnnotationKey RESPONSE_TIME_TO_FIRST_CHUNK = AnnotationKey.GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK;
-    public static final AnnotationKey OPERATION_DURATION = AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION;
-    public static final AnnotationKey STATUS = AnnotationKey.GEN_AI_STATUS;
-    public static final AnnotationKey ERROR_TYPE = AnnotationKey.ERROR_TYPE;
+    // The gen_ai.* keys of the OpenTelemetry GenAI semantic conventions are the commons AnnotationKey.GEN_AI_*, shared
+    // with the other LLM SDK plugins. Provider- or Pinpoint-specific values use an openai.* namespace (this plugin's
+    // type-provider.yml).
     public static final AnnotationKey RESPONSE_TOOL_CALLS = AnnotationKeyProvider.getByCode(428);
     public static final AnnotationKey STREAM_CHUNKS = AnnotationKeyProvider.getByCode(429);
 

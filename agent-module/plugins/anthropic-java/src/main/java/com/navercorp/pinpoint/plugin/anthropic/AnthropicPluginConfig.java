@@ -29,13 +29,9 @@ public class AnthropicPluginConfig {
     public AnthropicPluginConfig(ProfilerConfig config) {
         Objects.requireNonNull(config, "config");
         this.enable = config.readBoolean("profiler.anthropic.enable", true);
-        this.streamEnable = isStreamEnable(config);
+        this.streamEnable = config.readBoolean("profiler.anthropic.stream.enable", true);
         this.asyncEnable = config.readBoolean("profiler.anthropic.async.enable", true);
         this.markError = isMarkError(config);
-    }
-
-    public static boolean isStreamEnable(ProfilerConfig config) {
-        return config.readBoolean("profiler.anthropic.stream.enable", true);
     }
 
     public static boolean isMarkError(ProfilerConfig config) {
@@ -52,10 +48,6 @@ public class AnthropicPluginConfig {
 
     public boolean isAsyncEnable() {
         return asyncEnable;
-    }
-
-    public boolean isMarkError() {
-        return markError;
     }
 
     @Override
