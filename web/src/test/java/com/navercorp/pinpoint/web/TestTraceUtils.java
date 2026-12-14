@@ -17,13 +17,16 @@
 package com.navercorp.pinpoint.web;
 
 import com.navercorp.pinpoint.bootstrap.context.SpanId;
+import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
 import com.navercorp.pinpoint.common.server.bo.SpanOwner;
 import com.navercorp.pinpoint.common.server.bo.TraceSourceType;
 import com.navercorp.pinpoint.common.server.trace.PinpointServerTraceId;
 import com.navercorp.pinpoint.common.server.trace.ServerTraceId;
+import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.ServiceType;
+import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.io.SpanVersion;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
 import com.navercorp.pinpoint.web.util.ServiceTypeRegistryMockFactory;
@@ -66,6 +69,12 @@ public class TestTraceUtils {
     public static final String CACHE_TYPE_NAME = "CACHE";
     public static final short MESSAGE_QUEUE_TYPE_CODE = 8310;
     public static final String MESSAGE_QUEUE_TYPE_NAME = "MESSAGE_QUEUE";
+
+    // An LLM call of the openai-java plugin: OPENAI on its request event, OPENAI_INTERNAL on the event that completes a
+    // stream or an async call. gen_ai.provider.name marks the event that completes the call (LlmCallCompletion).
+    public static final ServiceType OPENAI = ServiceTypeFactory.of(3100, "OPENAI", TERMINAL, RECORD_STATISTICS, INCLUDE_DESTINATION_ID);
+    public static final ServiceType OPENAI_INTERNAL = ServiceTypeFactory.of(3101, "OPENAI_INTERNAL", "OPENAI");
+    public static final String LLM_DESTINATION = "api.openai.com";
 
     public static ServiceTypeRegistryService mockServiceTypeRegistryService() {
 
@@ -263,6 +272,31 @@ public class TestTraceUtils {
         public BackEndSpanEventBuilder(String destinationId, String endPoint, int startElapsed, int endElapsed) {
             super(BACKEND_TYPE_CODE, destinationId, endPoint, startElapsed, endElapsed);
         }
+    }
+
+    public static SpanEventBo newLlmEvent(ServiceType type, int startElapsed, int endElapsed, AnnotationBo... annotations) {
+        SpanEventBo event = new SpanEventBo();
+        event.setServiceType(type.getCode());
+        event.setDestinationId(LLM_DESTINATION);
+        event.setEndPoint(LLM_DESTINATION + ":443");
+        event.setStartElapsed(startElapsed);
+        event.setEndElapsed(endElapsed);
+        for (AnnotationBo annotation : annotations) {
+            event.addAnnotation(annotation);
+        }
+        return event;
+    }
+
+    public static AnnotationBo llmProvider() {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_PROVIDER_NAME.getCode(), "openai");
+    }
+
+    public static AnnotationBo llmStatus(String status) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_STATUS.getCode(), status);
+    }
+
+    public static AnnotationBo llmDuration(double seconds) {
+        return AnnotationBo.of(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION.getCode(), seconds);
     }
 
     public static <K> AssertionMatcher<Map<K, ?>> hasKey(K key) {

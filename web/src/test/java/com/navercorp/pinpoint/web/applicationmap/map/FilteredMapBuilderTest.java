@@ -32,7 +32,6 @@ import com.navercorp.pinpoint.common.timeseries.time.Range;
 import com.navercorp.pinpoint.common.timeseries.window.TimeWindow;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.ServiceType;
-import com.navercorp.pinpoint.common.trace.ServiceTypeFactory;
 import com.navercorp.pinpoint.common.trace.ServiceTypeProperty;
 import com.navercorp.pinpoint.applicationmap.histogram.Histogram;
 import com.navercorp.pinpoint.applicationmap.histogram.TimeHistogram;
@@ -58,6 +57,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Random;
 
+import static com.navercorp.pinpoint.web.TestTraceUtils.LLM_DESTINATION;
+import static com.navercorp.pinpoint.web.TestTraceUtils.OPENAI;
+import static com.navercorp.pinpoint.web.TestTraceUtils.OPENAI_INTERNAL;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmDuration;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmProvider;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmStatus;
+import static com.navercorp.pinpoint.web.TestTraceUtils.newLlmEvent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -277,10 +283,6 @@ public class FilteredMapBuilderTest {
     // call, as the collector records the call's link (LlmCallCompletion)
     // =======================================================================
 
-    private static final ServiceType OPENAI = ServiceTypeFactory.of(3100, "OPENAI",
-            ServiceTypeProperty.TERMINAL, ServiceTypeProperty.RECORD_STATISTICS, ServiceTypeProperty.INCLUDE_DESTINATION_ID);
-    private static final ServiceType OPENAI_INTERNAL = ServiceTypeFactory.of(3101, "OPENAI_INTERNAL", "OPENAI");
-    private static final String LLM_DESTINATION = "api.openai.com";
     private static final long LLM_SPAN_START = 1000L;
 
     private static ServiceTypeRegistryService llmRegistry() {
@@ -293,31 +295,6 @@ public class FilteredMapBuilderTest {
         mockFactory.addServiceTypeMock(OPENAI);
         mockFactory.addServiceTypeMock(OPENAI_INTERNAL);
         return mockFactory.createMockServiceTypeRegistryService();
-    }
-
-    private static SpanEventBo newLlmEvent(ServiceType type, int startElapsed, int endElapsed, AnnotationBo... annotations) {
-        SpanEventBo event = new SpanEventBo();
-        event.setServiceType(type.getCode());
-        event.setDestinationId(LLM_DESTINATION);
-        event.setEndPoint(LLM_DESTINATION + ":443");
-        event.setStartElapsed(startElapsed);
-        event.setEndElapsed(endElapsed);
-        for (AnnotationBo annotation : annotations) {
-            event.addAnnotation(annotation);
-        }
-        return event;
-    }
-
-    private static AnnotationBo provider() {
-        return AnnotationBo.of(AnnotationKey.GEN_AI_PROVIDER_NAME.getCode(), "openai");
-    }
-
-    private static AnnotationBo status(String status) {
-        return AnnotationBo.of(AnnotationKey.GEN_AI_STATUS.getCode(), status);
-    }
-
-    private static AnnotationBo duration(double seconds) {
-        return AnnotationBo.of(AnnotationKey.GEN_AI_CLIENT_OPERATION_DURATION.getCode(), seconds);
     }
 
     private static SpanBo newLlmSpan() {
@@ -361,17 +338,17 @@ public class FilteredMapBuilderTest {
     public void llmCallsAreAddedOnceOnTheEventThatCompletesThem() {
         SpanBo span = newLlmSpan();
         // synchronous: the request event spans the call
-        span.addSpanEvent(newLlmEvent(OPENAI, 10, 800, provider(), status("completed")));
+        span.addSpanEvent(newLlmEvent(OPENAI, 10, 800, llmProvider(), llmStatus("completed")));
         // stream read on the caller's thread: the request event covers the response headers, the completion event
         // ends the call 6 s after the request
         span.addSpanEvent(newLlmEvent(OPENAI, 900, 300));
-        span.addSpanEvent(newLlmEvent(OPENAI_INTERNAL, 6900, 1, provider(), status("completed"), duration(6.0)));
+        span.addSpanEvent(newLlmEvent(OPENAI_INTERNAL, 6900, 1, llmProvider(), llmStatus("completed"), llmDuration(6.0)));
         // a stream that is not observed: recorded on its request event, without a status
-        span.addSpanEvent(newLlmEvent(OPENAI, 7000, 200, provider()));
+        span.addSpanEvent(newLlmEvent(OPENAI, 7000, 200, llmProvider()));
         // asynchronous: the request event ends when the future is returned, the completion event is in a span chunk
         span.addSpanEvent(newLlmEvent(OPENAI, 7300, 0));
         span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 9500,
-                newLlmEvent(OPENAI_INTERNAL, 0, 1, provider(), status("completed"), duration(2.345))));
+                newLlmEvent(OPENAI_INTERNAL, 0, 1, llmProvider(), llmStatus("completed"), llmDuration(2.345))));
 
         FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
 
@@ -390,13 +367,13 @@ public class FilteredMapBuilderTest {
     @Test
     public void llmCallFailuresAreErrors() {
         SpanBo span = newLlmSpan();
-        SpanEventBo synchronousFailure = newLlmEvent(OPENAI, 10, 150, provider(), status("error"));
+        SpanEventBo synchronousFailure = newLlmEvent(OPENAI, 10, 150, llmProvider(), llmStatus("error"));
         synchronousFailure.setExceptionInfo(new ExceptionInfo(7, "429"));
         span.addSpanEvent(synchronousFailure);
         // the future failed: an error status, no exception on the completion event
         span.addSpanEvent(newLlmEvent(OPENAI, 300, 0));
         span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 2000,
-                newLlmEvent(OPENAI_INTERNAL, 0, 1, provider(), status("error"), duration(0.75))));
+                newLlmEvent(OPENAI_INTERNAL, 0, 1, llmProvider(), llmStatus("error"), llmDuration(0.75))));
 
         FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
 
@@ -411,7 +388,7 @@ public class FilteredMapBuilderTest {
         SpanBo span = newLlmSpan();
         span.addSpanEvent(newLlmEvent(OPENAI, 10, 0));
         // a client whose base URL has no host records no destination
-        SpanEventBo completion = newLlmEvent(OPENAI_INTERNAL, 40, 1, provider(), status("completed"), duration(1.0));
+        SpanEventBo completion = newLlmEvent(OPENAI_INTERNAL, 40, 1, llmProvider(), llmStatus("completed"), llmDuration(1.0));
         completion.setDestinationId(null);
         span.addSpanChunkBo(newLlmSpanChunk(chunkKeyTime, completion));
         TimeWindow timeWindow = new TimeWindow(Range.between(1, 200000));
