@@ -22,7 +22,6 @@ import com.openai.core.http.StreamResponse;
 import com.openai.models.chat.completions.ChatCompletionChunk;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
-import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.common.profiler.trace.TraceMetadataRegistrar;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyLocator;
@@ -50,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -230,9 +230,7 @@ public class OpenAiCallTest {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void transformFailureIsRethrownUnchanged() {
         final AsyncContext asyncContext = mock(AsyncContext.class);
-        final Trace trace = mock(Trace.class);
-        when(asyncContext.continueAsyncTraceObject(true)).thenReturn(trace);
-        when(trace.getTraceBlock(asyncContext)).thenThrow(new IllegalStateException("agent"));
+        doThrow(new IllegalStateException("agent")).when(asyncContext).recordSpanEvent(any());
         final OpenAiStreamState state = new OpenAiStreamState(asyncContext, System.nanoTime(), true, 1, false,
                 new OpenAiCall("gpt-4o-mini", OPENAI, true));
         final RuntimeException sdkFailure = new RuntimeException("invalid chunk");
@@ -243,6 +241,7 @@ public class OpenAiCallTest {
 
         assertSame(sdkFailure, assertThrows(RuntimeException.class, () -> transform.invoke("chunk")));
         assertTrue(state.isCompleted());
+        verify(asyncContext).recordSpanEvent(any());
     }
 
     @Test

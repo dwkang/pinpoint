@@ -21,7 +21,6 @@ import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.navercorp.pinpoint.bootstrap.context.AsyncContext;
 import com.navercorp.pinpoint.bootstrap.context.SpanEventRecorder;
-import com.navercorp.pinpoint.bootstrap.context.Trace;
 import com.navercorp.pinpoint.common.profiler.trace.TraceMetadataRegistrar;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.AnnotationKeyFactory;
@@ -50,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -137,9 +137,7 @@ public class AnthropicCallTest {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void transformFailureIsRethrownUnchanged() {
         final AsyncContext asyncContext = mock(AsyncContext.class);
-        final Trace trace = mock(Trace.class);
-        when(asyncContext.continueAsyncTraceObject(true)).thenReturn(trace);
-        when(trace.getTraceBlock(asyncContext)).thenThrow(new IllegalStateException("agent"));
+        doThrow(new IllegalStateException("agent")).when(asyncContext).recordSpanEvent(any());
         final AnthropicStreamState state = new AnthropicStreamState(asyncContext, System.nanoTime(), false,
                 new AnthropicCall("claude-haiku-5-5", ANTHROPIC, true));
         final RuntimeException sdkFailure = new RuntimeException("invalid event");
@@ -150,6 +148,7 @@ public class AnthropicCallTest {
 
         assertSame(sdkFailure, assertThrows(RuntimeException.class, () -> transform.invoke("event")));
         assertTrue(state.isCompleted());
+        verify(asyncContext).recordSpanEvent(any());
     }
 
     @Test
