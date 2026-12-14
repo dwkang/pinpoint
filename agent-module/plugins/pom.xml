@@ -122,6 +122,8 @@
         <module>aws-sdk-s3</module>
         <module>db2-jdbc</module>
         <module>pinot</module>
+        <module>openai-java</module>
+        <module>anthropic-java</module>
     </modules>
 
     <build>

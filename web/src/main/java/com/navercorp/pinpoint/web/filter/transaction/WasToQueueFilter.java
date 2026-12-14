@@ -16,8 +16,8 @@
 
 package com.navercorp.pinpoint.web.filter.transaction;
 
-import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
-import com.navercorp.pinpoint.web.filter.Filter;
+import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
+import com.navercorp.pinpoint.web.filter.responsetime.SpanEventResponseConditionFilter;
 
 /**
  * WAS -> Queue (virtual)
@@ -25,7 +25,7 @@ import com.navercorp.pinpoint.web.filter.Filter;
  */
 public class WasToQueueFilter extends WasToBackendFilter {
 
-    public WasToQueueFilter(Filter<SpanEventBo> spanEventResponseConditionFilter) {
-        super(spanEventResponseConditionFilter);
+    public WasToQueueFilter(SpanEventResponseConditionFilter spanEventResponseConditionFilter, ServiceTypeRegistryService registry) {
+        super(spanEventResponseConditionFilter, registry);
     }
 }

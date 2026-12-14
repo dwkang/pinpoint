@@ -30,6 +30,7 @@
     <modules>
         <module>agent-proxy-plugin-testweb</module>
         <module>agentsdk-async-testweb</module>
+        <module>anthropic-java-plugin-testweb</module>
         <module>arcus-plugin-testweb</module>
         <module>aws-sdk-s3-plugin-testweb</module>
         <module>cassandra3-plugin-testweb</module>
@@ -50,6 +51,7 @@
         <module>mongodb-reactive-plugin-testweb</module>
         <module>okhttp-plugin-testweb</module>
         <module>okhttp5-plugin-testweb</module>
+        <module>openai-java-plugin-testweb</module>
         <module>paho-mqtt-plugin-testweb</module>
         <module>postgresql-plugin-testweb</module>
         <module>reactor-netty-plugin-testweb</module>

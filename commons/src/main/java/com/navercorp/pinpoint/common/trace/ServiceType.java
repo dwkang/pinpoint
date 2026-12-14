@@ -168,7 +168,15 @@ import static com.navercorp.pinpoint.common.trace.ServiceTypeProperty.TERMINAL;
  * <h3>Database Sandbox (2900 ~ 2999)</h3>
  *
  *
- * <h3>RESERVED (3000 ~ 4999)</h3>
+ * <h3>LLM (3000 ~ 3999) Slow Histogram</h3>
+ * <table>
+ * <tr><td>3100</td><td>OPENAI</td></tr>
+ * <tr><td>3101</td><td>OPENAI_INTERNAL</td></tr>
+ * <tr><td>3200</td><td>ANTHROPIC</td></tr>
+ * <tr><td>3201</td><td>ANTHROPIC_INTERNAL</td></tr>
+ * </table>
+ *
+ * <h3>RESERVED (4000 ~ 4999)</h3>
  *
  *
  * <h3>Library (5000 ~ 7499)</h3>
@@ -358,6 +366,8 @@ public interface ServiceType {
     HistogramSchema getHistogramSchema();
 
     boolean isWas();
+
+    boolean isLlm();
 
 
 

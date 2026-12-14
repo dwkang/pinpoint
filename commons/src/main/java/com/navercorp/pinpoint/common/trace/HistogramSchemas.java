@@ -37,6 +37,14 @@ import static com.navercorp.pinpoint.common.trace.SlotCode.N_VERY_SLOW;
 import static com.navercorp.pinpoint.common.trace.SlotCode.N_VERY_SLOW_ERROR;
 import static com.navercorp.pinpoint.common.trace.SlotCode.PING;
 import static com.navercorp.pinpoint.common.trace.SlotCode.SUM_STAT;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_FAST;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_FAST_ERROR;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_NORMAL;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_NORMAL_ERROR;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_SLOW;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_SLOW_ERROR;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_VERY_SLOW;
+import static com.navercorp.pinpoint.common.trace.SlotCode.S_VERY_SLOW_ERROR;
 
 public final class HistogramSchemas {
 
@@ -85,6 +93,24 @@ public final class HistogramSchemas {
                     entry(N_NORMAL_ERROR, -3000, "3s", SlotType.NORMAL_ERROR),
                     entry(N_SLOW_ERROR, -5000, "5s", SlotType.SLOW_ERROR),
                     entry(N_VERY_SLOW_ERROR, -9999, "Slow", SlotType.VERY_SLOW_ERROR)),
+            ERROR_SLOT, SUM_STAT_SLOT, MAX_STAT_SLOT, PING_SLOT
+    );
+
+    // For calls that take seconds to tens of seconds, such as LLM calls.
+    // A slotTime is a short and the stat and ping slots take 32764~32766, so the slow bound stays under about 32.7s:
+    // a call past 30s counts as Slow. Histogram.addCallCount() tells the error slots apart by size, so the very slow
+    // error slot (-32000) stays below the slow one (-30000).
+    public static final HistogramSchema SLOW_SCHEMA = new BaseHistogramSchema(Schema.SLOW,
+            new HistogramSlotGroup(
+                    entry(S_FAST, 5000, "5s", SlotType.FAST),
+                    entry(S_NORMAL, 15000, "15s", SlotType.NORMAL),
+                    entry(S_SLOW, 30000, "30s", SlotType.SLOW),
+                    entry(S_VERY_SLOW, VERY_SLOW_SLOT_TIME, "Slow", SlotType.VERY_SLOW)),
+            new HistogramSlotGroup(
+                    entry(S_FAST_ERROR, -5000, "5s", SlotType.FAST_ERROR),
+                    entry(S_NORMAL_ERROR, -15000, "15s", SlotType.NORMAL_ERROR),
+                    entry(S_SLOW_ERROR, -30000, "30s", SlotType.SLOW_ERROR),
+                    entry(S_VERY_SLOW_ERROR, -32000, "Slow", SlotType.VERY_SLOW_ERROR)),
             ERROR_SLOT, SUM_STAT_SLOT, MAX_STAT_SLOT, PING_SLOT
     );
 

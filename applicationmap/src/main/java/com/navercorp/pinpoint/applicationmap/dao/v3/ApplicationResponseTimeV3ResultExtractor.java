@@ -110,7 +110,11 @@ public class ApplicationResponseTimeV3ResultExtractor implements ResultsExtracto
 
         final byte[] qArray = cell.getQualifierArray();
         final int qOffset = cell.getQualifierOffset();
-        final SlotCode slotCode = SlotCode.valueOf(qArray[qOffset]);
+        final SlotCode slotCode = SlotCode.findByCode(qArray[qOffset]);
+        if (slotCode == null) {
+            // a slot of a newer collector
+            return;
+        }
 
         // agentId should be added as data.
 

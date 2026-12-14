@@ -34,9 +34,14 @@ export type LoadChartDataType = {
 
 export interface LoadChartProps {
   /**
-   * The key value of datas and the key value of color match each other.
+   * A series for each key besides dates, stacked in the order of the keys.
    */
-  datas: LoadChartDataType | ((colors: LoadChartProps['chartColors']) => LoadChartDataType);
+  datas: LoadChartDataType;
+  /**
+   * The color of each series by its key. Without it, the series take the response time slot colors
+   * in their order (fast, normal, delay, slow, error): the order of the keys of a histogram, whatever
+   * its slot names (1s/3s/5s, 100ms/300ms/500ms, 5s/15s/30s).
+   */
   chartColors?: {
     [key: string]: string;
   };
@@ -45,26 +50,18 @@ export interface LoadChartProps {
   emptyMessage?: string;
 }
 
+const SLOT_COLORS = [colors.fast, colors.normal, colors.delay, colors.slow, colors.error];
+
 export const LoadChart = ({
-  datas = {
+  datas: chartData = {
     dates: [],
   },
-  chartColors = {
-    '1s': colors.fast,
-    '100ms': colors.fast,
-    '3s': colors.normal,
-    '300ms': colors.normal,
-    '5s': colors.delay,
-    '500ms': colors.delay,
-    Slow: colors.slow,
-    Error: colors.error,
-  },
+  chartColors,
   title,
   className,
   emptyMessage = 'No Data',
 }: LoadChartProps) => {
   const [timezone] = useTimezone();
-  const chartData = typeof datas === 'function' ? datas?.(chartColors) : datas;
   const { chartRef, chartInstanceRef, renderRef } = useEChartsInstance();
 
   // 데이터 변경 시 차트 업데이트
@@ -79,7 +76,10 @@ export const LoadChart = ({
       dataKeys.some((key) => chartData[key] && chartData[key].length > 0);
 
     // 시리즈 데이터 생성
-    const series = dataKeys.map((key) => ({
+    const series = dataKeys.map((key, index) => ({
+      // replaceMerge 는 id 로만 기존 시리즈를 이어 쓴다. id 가 없으면 갱신마다 시리즈와 view 를 새로 만들어
+      // 등장 애니메이션을 다시 재생한다. 이름으로 주면 기존 슬롯 위치로 붙어 스택 순서가 섞이므로 순서로 준다.
+      id: `slot-${index}`,
       name: key,
       type: 'line' as const,
       // 데이터 값이 0임에도 stacked area chart 에 표현되는 버그가 있어 0인 값은 아예 그려지지 않도록
@@ -94,7 +94,7 @@ export const LoadChart = ({
         width: 0,
       },
       itemStyle: {
-        color: chartColors[key] || colors.fast,
+        color: chartColors?.[key] ?? SLOT_COLORS[index] ?? colors.fast,
       },
       emphasis: {
         focus: 'series' as const,
@@ -108,76 +108,81 @@ export const LoadChart = ({
       const containerWidth = chartRef.current?.clientWidth ?? 0;
       const gridBottom = getGridBottom(dataKeys, containerWidth);
 
-      chart.setOption({
-        legend: buildBottomLegend(dataKeys),
-        grid: {
-          top: 20,
-          bottom: gridBottom,
-          right: 25,
-          left: 0,
-        },
-        xAxis: {
-          type: 'time',
-          boundaryGap: false,
-          splitNumber: 4,
-          axisLabel: {
-            showMinLabel: true,
-            showMaxLabel: true,
-            fontSize: 10,
-            formatter: (value: number) => {
-              try {
-                return `${formatInTimeZone(value, timezone, 'MM.dd')}\n${formatInTimeZone(
-                  value,
-                  timezone,
-                  'HH:mm',
-                )}`;
-              } catch (error) {
-                return '';
-              }
-            },
+      chart.setOption(
+        {
+          legend: buildBottomLegend(dataKeys),
+          grid: {
+            top: 20,
+            bottom: gridBottom,
+            right: 25,
+            left: 0,
           },
-          zlevel: 1,
-        },
-        yAxis: {
-          type: 'value',
-          min: 0,
-          axisLine: {
-            show: true,
-          },
-          zlevel: 1,
-          splitNumber: 2,
-          axisLabel: {
-            formatter: (value: number): string => abbreviateNumber(value, ['', 'K', 'M', 'G']),
-          },
-          splitLine: {
-            show: true,
-            lineStyle: {
-              type: 'dashed',
-            },
-          },
-        },
-        tooltip: {
-          trigger: 'axis',
-          axisPointer: {
-            type: 'line',
-          },
-          // 0 은 stacked area 버그 때문에 null 로 치환돼 있으므로 tooltip 에선 0 으로 표시하고,
-          // 날짜 헤더는 사용자 지정 타임존을 반영한다.
-          formatter: (params: unknown) =>
-            formatAxisTooltip(params, (value) => addCommas(String(value)), {
-              nullBehavior: 'zero',
-              formatDate: (axisValue) => {
+          xAxis: {
+            type: 'time',
+            boundaryGap: false,
+            splitNumber: 4,
+            axisLabel: {
+              showMinLabel: true,
+              showMaxLabel: true,
+              fontSize: 10,
+              formatter: (value: number) => {
                 try {
-                  return formatInTimeZone(axisValue, timezone, 'MM.dd HH:mm');
+                  return `${formatInTimeZone(value, timezone, 'MM.dd')}\n${formatInTimeZone(
+                    value,
+                    timezone,
+                    'HH:mm',
+                  )}`;
                 } catch (error) {
                   return '';
                 }
               },
-            }),
+            },
+            zlevel: 1,
+          },
+          yAxis: {
+            type: 'value',
+            min: 0,
+            axisLine: {
+              show: true,
+            },
+            zlevel: 1,
+            splitNumber: 2,
+            axisLabel: {
+              formatter: (value: number): string => abbreviateNumber(value, ['', 'K', 'M', 'G']),
+            },
+            splitLine: {
+              show: true,
+              lineStyle: {
+                type: 'dashed',
+              },
+            },
+          },
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: {
+              type: 'line',
+            },
+            // 0 은 stacked area 버그 때문에 null 로 치환돼 있으므로 tooltip 에선 0 으로 표시하고,
+            // 날짜 헤더는 사용자 지정 타임존을 반영한다.
+            formatter: (params: unknown) =>
+              formatAxisTooltip(params, (value) => addCommas(String(value)), {
+                nullBehavior: 'zero',
+                formatDate: (axisValue) => {
+                  try {
+                    return formatInTimeZone(axisValue, timezone, 'MM.dd HH:mm');
+                  } catch (error) {
+                    return '';
+                  }
+                },
+              }),
+          },
+          series,
+          graphic: buildEmptyMessageGraphic(hasData, emptyMessage, { fontSize: 14, top: '30%' }),
         },
-        series,
-        graphic: buildEmptyMessageGraphic(hasData, emptyMessage, { fontSize: 14, top: '30%' }),
-      });
+        // 슬롯 순서는 시리즈 id 가 지킨다. 기본 병합은 새 데이터에 없는 시리즈(데이터 없음, 빠진 슬롯)를 남겨 계속
+        // 그리므로, 넘긴 시리즈로 교체한다.
+        { replaceMerge: ['series'] },
+      );
     };
 
     renderRef.current = render;

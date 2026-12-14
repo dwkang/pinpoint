@@ -23,6 +23,7 @@ import com.navercorp.pinpoint.common.server.util.json.TypeRef;
 import com.navercorp.pinpoint.common.trace.HistogramSchema;
 import com.navercorp.pinpoint.common.trace.HistogramSchemas;
 import com.navercorp.pinpoint.common.trace.ServiceType;
+import com.navercorp.pinpoint.common.trace.SlotCode;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
@@ -79,6 +80,30 @@ public class HistogramTest {
         histogram.addCallCount(HistogramSchemas.NORMAL_SCHEMA.getVerySlowSlot().getSlotTime(), 1);
         Assertions.assertEquals(1, histogram.getVerySlowCount());
         Assertions.assertEquals(1, histogram.getSuccessCount());
+    }
+
+    @Test
+    public void slowSchema() {
+        Histogram histogram = new Histogram(HistogramSchemas.SLOW_SCHEMA);
+        histogram.addCallCountByElapsedTime(4999, false);
+        histogram.addCallCountByElapsedTime(5001, false);
+        histogram.addCallCountByElapsedTime(30000, false);
+        histogram.addCallCountByElapsedTime(30001, false);
+        histogram.addCallCountByElapsedTime(30001, true);
+        // as read back from the map statistics: by slot code and by slot time
+        histogram.addCallCountByCode(SlotCode.S_NORMAL, 10);
+        histogram.addCallCountByCode(SlotCode.S_SLOW_ERROR, 20);
+        histogram.addCallCount(HistogramSchemas.SLOW_SCHEMA.getSlowErrorSlot().getSlotTime(), 100);
+        histogram.addCallCount(HistogramSchemas.SLOW_SCHEMA.getVerySlowErrorSlot().getSlotTime(), 1000);
+
+        Assertions.assertEquals(1, histogram.getFastCount());
+        Assertions.assertEquals(11, histogram.getNormalCount());
+        Assertions.assertEquals(1, histogram.getSlowCount());
+        Assertions.assertEquals(1, histogram.getVerySlowCount());
+        Assertions.assertEquals(0, histogram.getFastErrorCount());
+        Assertions.assertEquals(120, histogram.getSlowErrorCount());
+        Assertions.assertEquals(1001, histogram.getVerySlowErrorCount());
+        Assertions.assertEquals(30001, histogram.getMaxElapsed());
     }
 
     @Test

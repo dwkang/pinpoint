@@ -20,6 +20,7 @@ package com.navercorp.pinpoint.web.applicationmap.map;
 import com.navercorp.pinpoint.applicationmap.rawdata.LinkDataDuplexMap;
 import com.navercorp.pinpoint.common.server.bo.AnnotationBo;
 import com.navercorp.pinpoint.common.server.bo.ApplicationFactory;
+import com.navercorp.pinpoint.common.server.bo.ExceptionInfo;
 import com.navercorp.pinpoint.common.server.bo.SpanBo;
 import com.navercorp.pinpoint.common.server.bo.SpanChunkBo;
 import com.navercorp.pinpoint.common.server.bo.SpanEventBo;
@@ -31,6 +32,11 @@ import com.navercorp.pinpoint.common.timeseries.time.Range;
 import com.navercorp.pinpoint.common.timeseries.window.TimeWindow;
 import com.navercorp.pinpoint.common.trace.AnnotationKey;
 import com.navercorp.pinpoint.common.trace.ServiceType;
+import com.navercorp.pinpoint.common.trace.ServiceTypeProperty;
+import com.navercorp.pinpoint.applicationmap.histogram.Histogram;
+import com.navercorp.pinpoint.applicationmap.histogram.TimeHistogram;
+import com.navercorp.pinpoint.applicationmap.rawdata.LinkCallData;
+import com.navercorp.pinpoint.io.SpanVersion;
 import com.navercorp.pinpoint.loader.service.ServiceTypeRegistryService;
 import com.navercorp.pinpoint.web.TestTraceUtils;
 import com.navercorp.pinpoint.applicationmap.link.LinkKey;
@@ -51,6 +57,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Random;
 
+import static com.navercorp.pinpoint.web.TestTraceUtils.LLM_DESTINATION;
+import static com.navercorp.pinpoint.web.TestTraceUtils.OPENAI;
+import static com.navercorp.pinpoint.web.TestTraceUtils.OPENAI_INTERNAL;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmDuration;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmProvider;
+import static com.navercorp.pinpoint.web.TestTraceUtils.llmStatus;
+import static com.navercorp.pinpoint.web.TestTraceUtils.newLlmEvent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -263,5 +276,190 @@ public class FilteredMapBuilderTest {
         downstream.addSpanChunkBo(chunk);
 
         assertOtelLinkData(buildOtelLinkMap(upstream, downstream));
+    }
+
+    // =======================================================================
+    // LLM calls: added once, on the span event that completes the call, with the elapsed time and the status of the
+    // call, as the collector records the call's link (LlmCallCompletion)
+    // =======================================================================
+
+    private static final long LLM_SPAN_START = 1000L;
+
+    private static ServiceTypeRegistryService llmRegistry() {
+        ServiceTypeRegistryMockFactory mockFactory = new ServiceTypeRegistryMockFactory();
+        mockFactory.addServiceTypeMock(ServiceType.UNKNOWN);
+        mockFactory.addServiceTypeMock(ServiceType.USER);
+        mockFactory.addServiceTypeMock(ServiceType.TEST_STAND_ALONE);
+        mockFactory.addServiceTypeMock(TestTraceUtils.CACHE_TYPE_CODE, TestTraceUtils.CACHE_TYPE_NAME,
+                ServiceTypeProperty.TERMINAL, ServiceTypeProperty.INCLUDE_DESTINATION_ID, ServiceTypeProperty.RECORD_STATISTICS);
+        mockFactory.addServiceTypeMock(OPENAI);
+        mockFactory.addServiceTypeMock(OPENAI_INTERNAL);
+        return mockFactory.createMockServiceTypeRegistryService();
+    }
+
+    private static SpanBo newLlmSpan() {
+        return new TestTraceUtils.SpanBuilder("APP_A", "app-a")
+                .spanId(RANDOM.nextLong())
+                .startTime(LLM_SPAN_START)
+                .collectorAcceptTime(LLM_SPAN_START + 9100)
+                .elapsed(9000)
+                .build();
+    }
+
+    private static SpanChunkBo newLlmSpanChunk(long keyTime, SpanEventBo... events) {
+        SpanChunkBo spanChunk = new SpanChunkBo();
+        spanChunk.getSpanOwner().setAgentId("app-a");
+        spanChunk.getSpanOwner().setApplicationName("APP_A");
+        spanChunk.setTraceTime(SpanVersion.TRACE_V2, keyTime);
+        spanChunk.addSpanEventBoList(List.of(events));
+        return spanChunk;
+    }
+
+    private static FilteredMap buildLlmMap(ServiceTypeRegistryService registry, TimeWindow timeWindow, SpanBo span) {
+        ApplicationFactory factory = new DefaultApplicationFactory(registry, mock(ServiceModelResolver.class));
+        return new FilteredMapBuilder(factory, registry, timeWindow)
+                .addTransaction(List.of(span))
+                .build();
+    }
+
+    private static LinkData llmLinkData(FilteredMap filteredMap, String toApplicationName) {
+        LinkKey linkKey = LinkKey.of("APP_A", ServiceType.TEST_STAND_ALONE, toApplicationName, OPENAI);
+        return filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkData(linkKey);
+    }
+
+    private static Histogram histogram(LinkData linkData) {
+        List<TimeHistogram> timeHistograms = linkData.getLinkCallDataMap().getLinkDataList().stream()
+                .flatMap(callData -> callData.getTimeHistogram().stream())
+                .toList();
+        return Histogram.sumOf(OPENAI, timeHistograms);
+    }
+
+    @Test
+    public void llmCallsAreAddedOnceOnTheEventThatCompletesThem() {
+        SpanBo span = newLlmSpan();
+        // synchronous: the request event spans the call
+        span.addSpanEvent(newLlmEvent(OPENAI, 10, 800, llmProvider(), llmStatus("completed")));
+        // stream read on the caller's thread: the request event covers the response headers, the completion event
+        // ends the call 6 s after the request
+        span.addSpanEvent(newLlmEvent(OPENAI, 900, 300));
+        span.addSpanEvent(newLlmEvent(OPENAI_INTERNAL, 6900, 1, llmProvider(), llmStatus("completed"), llmDuration(6.0)));
+        // a stream that is not observed: recorded on its request event, without a status
+        span.addSpanEvent(newLlmEvent(OPENAI, 7000, 200, llmProvider()));
+        // asynchronous: the request event ends when the future is returned, the completion event is in a span chunk
+        span.addSpanEvent(newLlmEvent(OPENAI, 7300, 0));
+        span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 9500,
+                newLlmEvent(OPENAI_INTERNAL, 0, 1, llmProvider(), llmStatus("completed"), llmDuration(2.345))));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
+
+        Histogram histogram = histogram(llmLinkData(filteredMap, LLM_DESTINATION));
+        assertThat(histogram.getTotalCount()).isEqualTo(4);
+        // 800 ms, 200 ms and 2345 ms; the stream's 6 s
+        assertThat(histogram.getFastCount()).isEqualTo(3);
+        assertThat(histogram.getNormalCount()).isEqualTo(1);
+        assertThat(histogram.getTotalErrorCount()).isZero();
+        // no node of the completion event's own type
+        assertThat(filteredMap.getLinkDataDuplexMap().getOutLinkDataMap().getLinkDataList())
+                .extracting(linkData -> linkData.getToApplication().getServiceType())
+                .doesNotContain(OPENAI_INTERNAL);
+    }
+
+    @Test
+    public void llmCallFailuresAreErrors() {
+        SpanBo span = newLlmSpan();
+        SpanEventBo synchronousFailure = newLlmEvent(OPENAI, 10, 150, llmProvider(), llmStatus("error"));
+        synchronousFailure.setExceptionInfo(new ExceptionInfo(7, "429"));
+        span.addSpanEvent(synchronousFailure);
+        // the future failed: the error status alone, without the exception the plugin also records
+        span.addSpanEvent(newLlmEvent(OPENAI, 300, 0));
+        span.addSpanChunkBo(newLlmSpanChunk(LLM_SPAN_START + 2000,
+                newLlmEvent(OPENAI_INTERNAL, 0, 1, llmProvider(), llmStatus("error"), llmDuration(0.75))));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), new TimeWindow(Range.between(1, 200000)), span);
+
+        Histogram histogram = histogram(llmLinkData(filteredMap, LLM_DESTINATION));
+        assertThat(histogram.getTotalCount()).isEqualTo(2);
+        assertThat(histogram.getFastErrorCount()).isEqualTo(2);
+    }
+
+    @Test
+    public void llmCompletionEventInASpanChunkIsAddedAtItsOwnTime() {
+        final long chunkKeyTime = LLM_SPAN_START + 130_000;
+        SpanBo span = newLlmSpan();
+        span.addSpanEvent(newLlmEvent(OPENAI, 10, 0));
+        // a client whose base URL has no host records no destination
+        SpanEventBo completion = newLlmEvent(OPENAI_INTERNAL, 40, 1, llmProvider(), llmStatus("completed"), llmDuration(1.0));
+        completion.setDestinationId(null);
+        span.addSpanChunkBo(newLlmSpanChunk(chunkKeyTime, completion));
+        TimeWindow timeWindow = new TimeWindow(Range.between(1, 200000));
+
+        FilteredMap filteredMap = buildLlmMap(llmRegistry(), timeWindow, span);
+
+        LinkData linkData = llmLinkData(filteredMap, "UNKNOWN_LLM");
+        assertThat(histogram(linkData).getTotalCount()).isEqualTo(1);
+        final long eventTime = timeWindow.refineTimestamp(chunkKeyTime + 40);
+        assertThat(eventTime).isNotEqualTo(timeWindow.refineTimestamp(LLM_SPAN_START + 40));
+        assertThat(linkData.getLinkCallDataMap().getLinkDataList())
+                .flatExtracting(LinkCallData::getTimeHistogram)
+                .extracting(TimeHistogram::getTimeStamp)
+                .containsExactly(eventTime);
+    }
+
+    /**
+     * ROOT_APP -> APP_A, CacheName and an RPC without an acceptor, all called asynchronously: span chunk events
+     */
+    @Test
+    public void spanChunkEventsAreAddedAtTheTimeOfTheirChunk() {
+        final TimeWindow timeWindow = new TimeWindow(Range.between(1, 200000));
+        final FilteredMapBuilder builder = new FilteredMapBuilder(applicationFactory, registry, timeWindow);
+        final long rootSpanStartTime = 1000L;
+        final long chunkKeyTime = rootSpanStartTime + 130_000;
+        SpanBo rootSpan = new TestTraceUtils.SpanBuilder("ROOT_APP", "root-agent")
+                .spanId(RANDOM.nextLong())
+                .startTime(rootSpanStartTime)
+                .collectorAcceptTime(rootSpanStartTime + 200)
+                .elapsed(200)
+                .build();
+        long appASpanId = RANDOM.nextLong();
+        SpanBo appASpan = new TestTraceUtils.SpanBuilder("APP_A", "app-a")
+                .spanId(appASpanId)
+                .parentSpan(rootSpan)
+                .startTime(chunkKeyTime + 20)
+                .collectorAcceptTime(chunkKeyTime + 200)
+                .elapsed(100)
+                .build();
+        SpanChunkBo spanChunk = new SpanChunkBo();
+        spanChunk.getSpanOwner().setAgentId("root-agent");
+        spanChunk.getSpanOwner().setApplicationName("ROOT_APP");
+        spanChunk.setTraceTime(SpanVersion.TRACE_V2, chunkKeyTime);
+        spanChunk.addSpanEventBoList(List.of(
+                new TestTraceUtils.RpcSpanEventBuilder("www.foo.com/bar", 10, 150).nextSpanId(appASpanId).build(),
+                new TestTraceUtils.CacheSpanEventBuilder("CacheName", "1.1.1.1", 20, 130).build(),
+                new TestTraceUtils.RpcSpanEventBuilder("www.no-agent.com/bar", 30, 60).nextSpanId(RANDOM.nextLong()).build()));
+        rootSpan.addSpanChunkBo(spanChunk);
+
+        builder.addTransaction(List.of(rootSpan, appASpan));
+        LinkDataMap sourceLinkDataMap = builder.build().getLinkDataDuplexMap().getOutLinkDataMap();
+
+        final ServiceType rootType = registry.findServiceType(TestTraceUtils.TEST_STAND_ALONE_TYPE_CODE);
+        // the acceptor of an asynchronous RPC is found as for a synchronous one
+        assertLinkTime(sourceLinkDataMap, rootType, "www.foo.com/bar", registry.findServiceType(TestTraceUtils.RPC_TYPE_CODE),
+                timeWindow.refineTimestamp(chunkKeyTime + 10));
+        assertLinkTime(sourceLinkDataMap, rootType, "CacheName", registry.findServiceType(TestTraceUtils.CACHE_TYPE_CODE),
+                timeWindow.refineTimestamp(chunkKeyTime + 20));
+        assertLinkTime(sourceLinkDataMap, rootType, "www.no-agent.com/bar", ServiceType.UNKNOWN,
+                timeWindow.refineTimestamp(chunkKeyTime + 30));
+        assertThat(timeWindow.refineTimestamp(chunkKeyTime + 20)).isNotEqualTo(timeWindow.refineTimestamp(rootSpanStartTime + 20));
+    }
+
+    private static void assertLinkTime(LinkDataMap linkDataMap, ServiceType fromServiceType,
+                                       String toApplicationName, ServiceType toServiceType, long timestamp) {
+        LinkData linkData = linkDataMap.getLinkData(LinkKey.of("ROOT_APP", fromServiceType, toApplicationName, toServiceType));
+        assertThat(linkData).as(toApplicationName).isNotNull();
+        assertThat(linkData.getLinkCallDataMap().getLinkDataList())
+                .flatExtracting(LinkCallData::getTimeHistogram)
+                .extracting(TimeHistogram::getTimeStamp)
+                .as(toApplicationName)
+                .containsExactly(timestamp);
     }
 }
