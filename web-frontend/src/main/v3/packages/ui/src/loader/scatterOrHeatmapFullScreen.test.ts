@@ -76,6 +76,23 @@ describe('scatterOrHeatmapFullScreenLoader', () => {
     expect(server.url).not.toContain('nodeCategory');
   });
 
+  // 확대 화면은 고른 agent(LLM 노드는 고른 엔드포인트)를 `agentId`로 받는다. 날짜를 고치는
+  // 리다이렉트가 그것을 떨어뜨리면 모든 agent의 차트로 바뀐다.
+  test('keeps agentId in the redirect destination', async () => {
+    const result = (await scatterOrHeatmapFullScreenLoader(
+      makeArgs(
+        `http://localhost${BASE}?from=2020-01-01-00-00-00&to=2023-11-10-15-00-00&agentId=api.openai.com:443&nodeCategory=LLM`,
+        { application: APP },
+      ),
+    )) as unknown as { __isRedirect: boolean; url: string };
+    const params = new URL(result.url, 'http://localhost').searchParams;
+
+    expect(result.__isRedirect).toBe(true);
+    expect(params.get('agentId')).toBe('api.openai.com:443');
+    expect(params.get('nodeCategory')).toBe('LLM');
+    expect(params.get('from')).not.toBe('2020-01-01-00-00-00');
+  });
+
   // 확대 버튼은 새 탭을 여는데, 그 화면도 같은 service로 조회해야 한다. 날짜를 고치는
   // 리다이렉트가 serviceName 세그먼트를 떨어뜨리면 그 순간 전역 선택값으로 폴백한다.
   test('keeps the service name segment in the redirect destination', async () => {

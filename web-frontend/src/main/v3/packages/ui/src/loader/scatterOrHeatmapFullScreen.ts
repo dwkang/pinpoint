@@ -1,13 +1,11 @@
 import { SEARCH_PARAMETER_DATE_FORMAT, Configuration } from '@pinpoint-fe/ui/src/constants';
 import { getConfiguration } from '@pinpoint-fe/ui/src/hooks';
 import {
-  getNodeCategoryQueryString,
+  convertParamsToQueryString,
   getParsedDateRange,
   getServiceNameSegmentPage,
-  isLlmNodeCategory,
   isValidDateRange,
   getTimezone,
-  NODE_CATEGORY_QUERY,
   parseServiceScopedPath,
 } from '@pinpoint-fe/ui/src/utils';
 import { parse } from 'date-fns';
@@ -79,12 +77,13 @@ export const scatterOrHeatmapFullScreenLoader = async ({ request }: LoaderFuncti
       from: formatInTimeZone(defaultParsedDateRange.from, timezone, SEARCH_PARAMETER_DATE_FORMAT),
       to: formatInTimeZone(defaultParsedDateRange.to, timezone, SEARCH_PARAMETER_DATE_FORMAT),
     };
-    const defaultDatesQueryString = new URLSearchParams(defaultFormattedDateRange).toString();
-    // LLM 노드의 차트는 `nodeCategory=LLM`을 보고 llmStat API로 조회한다. 날짜를 고치는 리다이렉트가
-    // 그것을 떨어뜨리면 같은 노드를 SERVER API로 조회해 빈 차트가 된다.
-    const defaultDestination = `${basePath}?${defaultDatesQueryString}${getNodeCategoryQueryString(
-      isLlmNodeCategory(queryParam[NODE_CATEGORY_QUERY]),
-    )}`;
+    // from/to 외의 query string은 목적지에도 싣는다(`resolveMapDateRangeRedirect`와 같은 규칙).
+    // 날짜를 고치면서 고른 agent(LLM 노드는 고른 엔드포인트)인 `agentId`나 LLM 노드의
+    // `nodeCategory=LLM`을 떨어뜨리면 다른 대상을, 또는 같은 노드를 SERVER API로 조회한다.
+    const defaultDestination = `${basePath}?${convertParamsToQueryString({
+      ...queryParam,
+      ...defaultFormattedDateRange,
+    })}`;
 
     if (conditions.length === 0) {
       return redirect(defaultDestination);
